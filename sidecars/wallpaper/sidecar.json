@@ -1,0 +1,21 @@
+{
+  "command": "node",
+  "args": ["../../dist/sidecar.js"],
+  "restart_policy": "on-failure",
+  "display_name": "AGY Wallpaper",
+  "description": "Local and Steam Wallpaper Engine background controller for Antigravity.",
+  "has_web_ui": true,
+  "agent_permissions": {
+    "allows_user_interactions": false
+  },
+  "ui_config": {
+    "display_name": "AGY Wallpaper",
+    "views": [
+      {
+        "path": "/",
+        "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE",
+        "title": "AGY Wallpaper"
+      }
+    ]
+  }
+}

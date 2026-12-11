@@ -1,0 +1,35 @@
+export type WallpaperSource = 'steam' | 'local';
+
+export type WallpaperMediaType = 'image' | 'video' | 'web';
+
+interface WallpaperBase {
+  // Prefixed by source ("steam:<workshopId>" or "local:<id>") to prevent ID collisions across sources.
+  readonly id: string;
+  readonly source: WallpaperSource;
+  readonly title: string;
+}
+
+export interface ImageWallpaper extends WallpaperBase {
+  readonly mediaType: 'image';
+  readonly fileName: string;
+  readonly filePath: string;
+}
+
+export interface VideoWallpaper extends WallpaperBase {
+  readonly mediaType: 'video';
+  readonly fileName: string;
+  readonly filePath: string;
+  // Steam video wallpapers usually ship a preview image; imported local videos have null.
+  readonly previewImagePath: string | null;
+}
+
+// Wallpaper Engine "web" wallpapers are mini HTML/CSS/JS sites rendered inside an iframe.
+export interface WebWallpaper extends WallpaperBase {
+  readonly mediaType: 'web';
+  // Directory containing the entry HTML and its sibling CSS/JS/image assets.
+  readonly rootDir: string;
+  readonly entryHtmlFile: string;
+  readonly previewImagePath: string | null;
+}
+
+export type WallpaperItem = ImageWallpaper | VideoWallpaper | WebWallpaper;
