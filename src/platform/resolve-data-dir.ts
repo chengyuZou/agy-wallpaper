@@ -40,3 +40,7 @@ export function resolveDataDir(options: ResolveDataDirOptions = {}): string {
 export function resolveLocalWallpapersDir(dataDir: string): string {
   return path.join(dataDir, 'wallpapers');
 }
+
+export function resolveSettingsFilePath(dataDir: string): string {
+  return path.join(dataDir, 'settings.json');
+}
