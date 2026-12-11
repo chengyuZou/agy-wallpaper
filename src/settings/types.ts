@@ -12,16 +12,7 @@ export interface WallpaperSettings {
   readonly cdpPort: number;
 }
 
-export interface WallpaperSettingsPatch {
-  enabled?: boolean;
-  activeWallpaperId?: string | null;
-  darkness?: number;
-  panelOverlay?: number;
-  blurPx?: number;
-  muted?: boolean;
-  volume?: number;
-  cdpPort?: number;
-}
+export type WallpaperSettingsPatch = Partial<WallpaperSettings>;
 
 export const WALLPAPER_SETTINGS_LIMITS = {
   darkness: { min: 0, max: 1 },

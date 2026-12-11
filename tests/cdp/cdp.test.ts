@@ -4,7 +4,7 @@ import {
   ensureLoopbackBypassProxy,
   isAntigravityWindowTarget,
 } from '../../src/cdp/index.js';
-import type { CdpConnection, CdpTarget } from '../../src/cdp/index.js';
+import type { CdpConnection, CdpTarget, InjectedWallpaperState } from '../../src/cdp/index.js';
 
 interface RecordedCommand {
   readonly method: string;
@@ -123,10 +123,20 @@ describe('createCdpWatcher', () => {
     let currentTargets: CdpTarget[] = [targetA];
     const sessionsByUrl = new Map<string, ReturnType<typeof createFakeCdpConnection>>();
 
+    const baseState: InjectedWallpaperState = {
+      enabled: true,
+      darkness: 0.35,
+      panelOverlay: 0.45,
+      blurPx: 0,
+      muted: true,
+      volume: 0.5,
+      wallpaper: null,
+    };
+
     const watcher = createCdpWatcher({
       cdpPort: 9222,
       injectorBundleCode: 'window.__agyWallpaper = { apply() {}, destroy() {} };',
-      initialState: { enabled: true, darkness: 0.35 },
+      initialState: baseState,
       fetchTargets: async () => currentTargets,
       connectSession: async (url) => {
         const fake = createFakeCdpConnection();
@@ -156,7 +166,7 @@ describe('createCdpWatcher', () => {
     expect(sessionA?.commands).toHaveLength(4);
 
     // Pushing new state updates existing windows and becomes the initial state for new windows.
-    await watcher.pushState({ enabled: true, darkness: 0.6 });
+    await watcher.pushState({ ...baseState, darkness: 0.6 });
     expect(sessionA?.commands.map((cmd) => cmd.method)).toEqual([
       'Page.enable',
       'Page.setBypassCSP',

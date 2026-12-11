@@ -25,4 +25,5 @@ export type {
   CdpWatcher,
   CdpWatcherOptions,
   CdpWatcherStatus,
+  InjectedWallpaperState,
 } from './watcher.js';

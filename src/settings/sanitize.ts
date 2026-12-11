@@ -19,7 +19,7 @@ export function sanitizeSettingsPatch(raw: unknown): WallpaperSettingsPatch {
   }
 
   const input = raw as Record<string, unknown>;
-  const patch: WallpaperSettingsPatch = {};
+  const patch: { -readonly [K in keyof WallpaperSettings]?: WallpaperSettings[K] } = {};
 
   if (typeof input['enabled'] === 'boolean') {
     patch.enabled = input['enabled'];

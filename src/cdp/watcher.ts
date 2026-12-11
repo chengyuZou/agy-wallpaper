@@ -1,9 +1,21 @@
+import type { WallpaperSettings } from '../settings/index.js';
+import type { WallpaperItem } from '../wallpapers/index.js';
 import { fetchCdpTargets, isAntigravityWindowTarget } from './discover-targets.js';
 import type { CdpTarget } from './discover-targets.js';
 import { connectCdpSession } from './session.js';
 import type { CdpConnection } from './session.js';
 
 export type CdpConnectionState = 'waiting' | 'connected' | 'stopped';
+
+// Payload pushed over CDP into window.__agyWallpaper.apply(...).
+export type InjectedWallpaperState = Omit<
+  WallpaperSettings,
+  'activeWallpaperId' | 'cdpPort'
+> & {
+  readonly wallpaper:
+    | (Pick<WallpaperItem, 'id' | 'mediaType'> & { readonly entryUrl: string })
+    | null;
+};
 
 export interface CdpWatcherStatus {
   readonly state: CdpConnectionState;
@@ -15,7 +27,7 @@ export interface CdpWatcherStatus {
 export interface CdpWatcherOptions {
   readonly cdpPort: number;
   readonly injectorBundleCode: string;
-  readonly initialState: unknown;
+  readonly initialState: InjectedWallpaperState;
   readonly customTargetMatch?: string;
   readonly idlePollIntervalMs?: number;
   readonly connectedPollIntervalMs?: number;
@@ -27,7 +39,7 @@ export interface CdpWatcherOptions {
 export interface CdpWatcher {
   start(): void;
   pollOnce(): Promise<void>;
-  pushState(nextState: unknown): Promise<void>;
+  pushState(nextState: InjectedWallpaperState): Promise<void>;
   updatePort(nextPort: number): Promise<void>;
   getStatus(): CdpWatcherStatus;
   stop(): Promise<void>;
@@ -45,7 +57,10 @@ const DEFAULT_CONNECTED_POLL_INTERVAL_MS = 5000;
 
 // Wraps the compiled injector bundle so it runs only in the top-level window
 // and applies the latest state immediately once the DOM is ready.
-export function buildInjectionScript(injectorBundleCode: string, state: unknown): string {
+export function buildInjectionScript(
+  injectorBundleCode: string,
+  state: InjectedWallpaperState,
+): string {
   const serializedState = JSON.stringify(state);
 
   // Wrap in an IIFE so helper variables never leak onto Antigravity's global window object.
@@ -256,7 +271,7 @@ export function createCdpWatcher(options: CdpWatcherOptions): CdpWatcher {
     }
   }
 
-  async function pushState(nextState: unknown): Promise<void> {
+  async function pushState(nextState: InjectedWallpaperState): Promise<void> {
     currentState = nextState;
 
     const serialized = JSON.stringify(nextState);
