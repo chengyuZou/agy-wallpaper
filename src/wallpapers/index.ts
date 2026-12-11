@@ -34,9 +34,13 @@ export {
 export {
   deleteLocalWallpaper,
   importLocalWallpaper,
+  importLocalWallpaperFolder,
+  importLocalWallpapers,
   renameLocalWallpaper,
 } from './local/manage-local.js';
 export type {
+  BatchImportFailure,
+  BatchImportResult,
   ImportedLocalWallpaper,
 } from './local/manage-local.js';
 

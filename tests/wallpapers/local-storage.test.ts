@@ -6,6 +6,8 @@ import {
   PROJECT_JSON_FILE_NAME,
   deleteLocalWallpaper,
   importLocalWallpaper,
+  importLocalWallpaperFolder,
+  importLocalWallpapers,
   renameLocalWallpaper,
   scanLocalWallpapers,
 } from '../../src/wallpapers/index.js';
@@ -124,5 +126,75 @@ describe('local wallpaper scan and management', () => {
         filePath: droppedImage,
       },
     ]);
+  });
+
+  it('imports project.json folders intact, plain media folders non-recursively, and mixed batches with partial failures', async () => {
+    const sourceRoot = await createTempDir();
+    const localDir = await createTempDir();
+
+    // Case 1: complete Wallpaper Engine style web folder with project.json and sibling assets.
+    const webProjectDir = path.join(sourceRoot, 'clock-project');
+    await mkdir(webProjectDir, { recursive: true });
+    await writeFile(path.join(webProjectDir, 'index.html'), '<html></html>');
+    await writeFile(path.join(webProjectDir, 'app.js'), 'console.log("clock")');
+    await writeFile(
+      path.join(webProjectDir, PROJECT_JSON_FILE_NAME),
+      JSON.stringify({ title: 'Neon Clock', type: 'web', file: 'index.html' }),
+    );
+
+    const webResult = await importLocalWallpaperFolder(localDir, webProjectDir);
+    expect(webResult.failed).toEqual([]);
+    expect(webResult.imported).toHaveLength(1);
+    const importedWeb = webResult.imported[0];
+    expect(importedWeb?.mediaType).toBe('web');
+    if (importedWeb?.mediaType === 'web') {
+      await expect(access(path.join(importedWeb.rootDir, 'app.js'))).resolves.toBeUndefined();
+    }
+
+    // Case 2: plain media folder without project.json (top-level only, skips txt and nested dirs).
+    const plainFolder = path.join(sourceRoot, 'my-pack');
+    const nestedDir = path.join(plainFolder, 'nested');
+    await mkdir(nestedDir, { recursive: true });
+    await writeFile(path.join(plainFolder, 'sky.png'), 'png-bytes');
+    await writeFile(path.join(plainFolder, 'ocean.mp4'), 'mp4-bytes');
+    await writeFile(path.join(plainFolder, 'readme.txt'), 'ignore me');
+    await writeFile(path.join(nestedDir, 'deep.png'), 'should-not-recurse');
+
+    // Case 3: mixed batch with a single file, the plain folder, and an invalid file.
+    const extraImage = path.join(sourceRoot, 'solo.webp');
+    const invalidFile = path.join(sourceRoot, 'broken.txt');
+    await writeFile(extraImage, 'webp-bytes');
+    await writeFile(invalidFile, 'text');
+
+    const batchResult = await importLocalWallpapers(localDir, [
+      extraImage,
+      plainFolder,
+      invalidFile,
+    ]);
+
+    expect(batchResult.imported.map((item) => item.title).sort()).toEqual([
+      'ocean',
+      'sky',
+      'solo',
+    ]);
+    expect(batchResult.failed).toHaveLength(1);
+    expect(batchResult.failed[0]?.sourcePath).toBe(path.resolve(invalidFile));
+
+    // Guard against copying localDir into itself or re-importing already-managed children.
+    const selfImport = await importLocalWallpaperFolder(localDir, localDir);
+    expect(selfImport.imported).toEqual([]);
+    expect(selfImport.failed).toHaveLength(1);
+
+    const existingWebDir = importedWeb?.mediaType === 'web' ? importedWeb.rootDir : '';
+    const childFolderImport = await importLocalWallpaperFolder(localDir, existingWebDir);
+    expect(childFolderImport.imported).toEqual([]);
+    expect(childFolderImport.failed).toHaveLength(1);
+
+    const existingImage = batchResult.imported.find((item) => item.mediaType === 'image');
+    if (existingImage?.mediaType === 'image') {
+      await expect(importLocalWallpaper(localDir, existingImage.filePath)).rejects.toThrow(
+        'already inside the local wallpaper directory',
+      );
+    }
   });
 });

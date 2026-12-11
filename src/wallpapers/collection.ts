@@ -1,9 +1,11 @@
 import {
   deleteLocalWallpaper as removeLocalWallpaper,
   importLocalWallpaper as copyLocalWallpaper,
+  importLocalWallpaperFolder as copyLocalWallpaperFolder,
+  importLocalWallpapers as copyLocalWallpapers,
   renameLocalWallpaper as updateLocalWallpaperTitle,
 } from './local/manage-local.js';
-import type { ImportedLocalWallpaper } from './local/manage-local.js';
+import type { BatchImportResult, ImportedLocalWallpaper } from './local/manage-local.js';
 import { scanLocalWallpapers } from './local/scan-local.js';
 import { findSteamInstallPath } from './steam/find-steam-install-path.js';
 import { readSteamLibraryFolders } from './steam/parse-library-folders.js';
@@ -21,6 +23,8 @@ export interface WallpaperCollection {
   listWallpapers(): Promise<WallpaperItem[]>;
   findWallpaperById(id: string): Promise<WallpaperItem | null>;
   importLocalWallpaper(sourceFilePath: string, title?: string): Promise<ImportedLocalWallpaper>;
+  importLocalWallpaperFolder(sourceDirPath: string): Promise<BatchImportResult>;
+  importLocalWallpapers(sourcePaths: readonly string[]): Promise<BatchImportResult>;
   renameLocalWallpaper(id: string, newTitle: string): Promise<WallpaperItem>;
   deleteLocalWallpaper(id: string): Promise<boolean>;
 }
@@ -81,6 +85,16 @@ export function createWallpaperCollection(
     return copyLocalWallpaper(localWallpapersDir, sourceFilePath, title);
   }
 
+  async function importLocalWallpaperFolder(sourceDirPath: string): Promise<BatchImportResult> {
+    return copyLocalWallpaperFolder(localWallpapersDir, sourceDirPath);
+  }
+
+  async function importLocalWallpapers(
+    sourcePaths: readonly string[],
+  ): Promise<BatchImportResult> {
+    return copyLocalWallpapers(localWallpapersDir, sourcePaths);
+  }
+
   async function renameLocalWallpaper(id: string, newTitle: string): Promise<WallpaperItem> {
     if (!id.startsWith('local:')) {
       throw new Error(`Cannot rename read-only wallpaper: ${id}`);
@@ -101,6 +115,8 @@ export function createWallpaperCollection(
     listWallpapers,
     findWallpaperById,
     importLocalWallpaper,
+    importLocalWallpaperFolder,
+    importLocalWallpapers,
     renameLocalWallpaper,
     deleteLocalWallpaper,
   };
