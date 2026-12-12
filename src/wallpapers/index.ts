@@ -19,6 +19,7 @@ export {
   createWallpaperCollection,
 } from './collection.js';
 export type {
+  ListWallpapersOptions,
   WallpaperCollection,
   WallpaperCollectionOptions,
 } from './collection.js';

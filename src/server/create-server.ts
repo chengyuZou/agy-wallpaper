@@ -20,20 +20,24 @@ export async function startWallpaperServer(
   options: StartWallpaperServerOptions,
 ): Promise<WallpaperServer> {
   const { port, ...routeContext } = options;
-  const app = createWallpaperApp(routeContext);
+  let boundPort: number | null = null;
+  const app = createWallpaperApp({
+    ...routeContext,
+    getAllowedPort: routeContext.getAllowedPort ?? (() => boundPort),
+  });
   const server = createAdaptorServer({ fetch: app.fetch }) as Server;
 
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
     server.listen(port, '127.0.0.1', () => {
       server.off('error', reject);
+      boundPort = (server.address() as AddressInfo).port;
       resolve();
     });
   });
 
-  const address = server.address() as AddressInfo;
-  const boundPort = address.port;
-  const baseUrl = `http://127.0.0.1:${boundPort}`;
+  const activePort = boundPort!;
+  const baseUrl = `http://127.0.0.1:${activePort}`;
 
   function close(): Promise<void> {
     return new Promise<void>((resolve, reject) => {
@@ -50,7 +54,7 @@ export async function startWallpaperServer(
 
   return {
     server,
-    port: boundPort,
+    port: activePort,
     baseUrl,
     close,
   };

@@ -1,10 +1,10 @@
-import { execFile } from 'node:child_process';
+import { exec } from 'node:child_process';
 import { stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
-const execFileAsync = promisify(execFile);
+const execAsync = promisify(exec);
 
 const WINDOWS_STEAM_REGISTRY_KEYS: ReadonlyArray<{
   readonly key: string;
@@ -43,10 +43,9 @@ async function defaultQueryWindowsRegistry(
   key: string,
   valueName: string,
 ): Promise<string | null> {
-  const { stdout } = await execFileAsync(
-    'reg.exe',
-    ['query', key, '/v', valueName],
-    { timeout: 3000, windowsHide: true },
+  const { stdout } = await execAsync(
+    `chcp 65001>nul 2>nul reg.exe query "${key}" /v "${valueName}"`,
+    { encoding: 'utf8', timeout: 3000, windowsHide: true },
   );
 
   const escapedValueName = valueName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

@@ -1,9 +1,30 @@
 import { randomBytes } from 'node:crypto';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, writeFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { mergeWallpaperSettings } from './sanitize.js';
 import { DEFAULT_WALLPAPER_SETTINGS } from './types.js';
 import type { WallpaperSettings } from './types.js';
+
+const RENAME_MAX_RETRIES = 2;
+const RENAME_RETRY_DELAY_MS = 100;
+const TRANSIENT_LOCK_ERROR_CODES = new Set(['EPERM', 'EACCES', 'EBUSY']);
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isSettingsEqual(left: WallpaperSettings, right: WallpaperSettings): boolean {
+  return (
+    left.enabled === right.enabled &&
+    left.activeWallpaperId === right.activeWallpaperId &&
+    left.darkness === right.darkness &&
+    left.panelOverlay === right.panelOverlay &&
+    left.blurPx === right.blurPx &&
+    left.muted === right.muted &&
+    left.volume === right.volume &&
+    left.cdpPort === right.cdpPort
+  );
+}
 
 export interface SettingsStore {
   load(): Promise<WallpaperSettings>;
@@ -22,6 +43,10 @@ function getErrorCode(error: unknown): string | undefined {
 
 export function createSettingsStore(settingsFilePath: string): SettingsStore {
   const resolvedFilePath = path.resolve(settingsFilePath);
+
+  let cachedSettings: WallpaperSettings | null = null;
+  let pendingLoadPromise: Promise<WallpaperSettings> | null = null;
+
   // Serialize read-modify-write disk updates so concurrent PATCH requests never clobber each other.
   let writeQueue: Promise<void> = Promise.resolve();
 
@@ -37,11 +62,30 @@ export function createSettingsStore(settingsFilePath: string): SettingsStore {
   async function saveAtomically(settings: WallpaperSettings): Promise<void> {
     await mkdir(path.dirname(resolvedFilePath), { recursive: true });
     const tempPath = `${resolvedFilePath}.${randomBytes(4).toString('hex')}.tmp`;
-    await writeFile(tempPath, `${JSON.stringify(settings, null, 2)}\n`, 'utf8');
-    await rename(tempPath, resolvedFilePath);
+
+    try {
+      await writeFile(tempPath, `${JSON.stringify(settings, null, 2)}\n`, 'utf8');
+
+      for (let attempt = 0; attempt <= RENAME_MAX_RETRIES; attempt++) {
+        try {
+          await rename(tempPath, resolvedFilePath);
+          return;
+        } catch (error) {
+          const code = getErrorCode(error);
+          if (code && TRANSIENT_LOCK_ERROR_CODES.has(code) && attempt < RENAME_MAX_RETRIES) {
+            await delay(RENAME_RETRY_DELAY_MS);
+            continue;
+          }
+          throw error;
+        }
+      }
+    } catch (error) {
+      await rm(tempPath, { force: true }).catch(() => {});
+      throw error;
+    }
   }
 
-  async function load(): Promise<WallpaperSettings> {
+  async function readSettingsFromDisk(): Promise<WallpaperSettings> {
     let rawText: string;
     try {
       rawText = await readFile(resolvedFilePath, 'utf8');
@@ -66,12 +110,34 @@ export function createSettingsStore(settingsFilePath: string): SettingsStore {
     }
   }
 
+  async function load(): Promise<WallpaperSettings> {
+    if (cachedSettings) {
+      return cachedSettings;
+    }
+
+    if (!pendingLoadPromise) {
+      pendingLoadPromise = readSettingsFromDisk().then((settings) => {
+        cachedSettings = settings;
+        return settings;
+      })
+      .finally(() => {
+        if (pendingLoadPromise === pendingLoadPromise) {
+          pendingLoadPromise = null;
+        }
+      });
+    }
+    return pendingLoadPromise;
+  }
+
   function update(rawPatch: unknown): Promise<WallpaperSettings> {
     return enqueueWrite(async () => {
       const current = await load();
       const next = mergeWallpaperSettings(rawPatch, current);
-      await saveAtomically(next);
-      return next;
+      if (!isSettingsEqual(current, next)) {
+        await saveAtomically(next);
+        cachedSettings = next;
+      }
+      return { ...next };
     });
   }
 
@@ -79,7 +145,8 @@ export function createSettingsStore(settingsFilePath: string): SettingsStore {
     return enqueueWrite(async () => {
       const defaults: WallpaperSettings = { ...DEFAULT_WALLPAPER_SETTINGS };
       await saveAtomically(defaults);
-      return defaults;
+      cachedSettings = defaults;
+      return { ...defaults };
     });
   }
 

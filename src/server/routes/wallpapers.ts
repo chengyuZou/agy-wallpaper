@@ -71,7 +71,8 @@ const renameWallpaperValidator = validator('json', (value: { readonly title: str
 export function createWallpaperRoutes(context: RouteContext) {
   return new Hono()
     .get('/', async (c) => {
-      const items = await context.wallpapers.listWallpapers();
+      const forceRefresh = c.req.query('forceRefresh') === 'true';
+      const items = await context.wallpapers.listWallpapers({ forceRefresh });
       return c.json({ wallpapers: items.map(toPublicWallpaper) }, 200);
     })
     .post('/import', async (c) => {

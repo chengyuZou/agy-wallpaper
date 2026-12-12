@@ -46,7 +46,6 @@ function resolveSidecarPort(env: NodeJS.ProcessEnv = process.env): number {
   return (
     parsePortValue(env.ANTIGRAVITY_SIDECAR_WEB_PORT) ??
     parsePortValue(env.ANTIGRAVITY_SIDECAR_PORT) ??
-    parsePortValue(env.PORT) ??
     DEFAULT_SIDECAR_PORT
   );
 }

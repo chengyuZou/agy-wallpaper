@@ -13,6 +13,10 @@ import { scanSteamWorkshopWallpapers } from './steam/scan-workshop.js';
 import type { SteamWallpaperItem } from './steam/scan-workshop.js';
 import type { WallpaperItem } from './types.js';
 
+export interface ListWallpapersOptions {
+  readonly forceRefresh?: boolean;
+}
+
 export interface WallpaperCollectionOptions {
   readonly localWallpapersDir: string;
   // Optional override for tests or custom setups; when omitted, Steam is discovered automatically.
@@ -20,7 +24,7 @@ export interface WallpaperCollectionOptions {
 }
 
 export interface WallpaperCollection {
-  listWallpapers(): Promise<WallpaperItem[]>;
+  listWallpapers(options?: ListWallpapersOptions): Promise<WallpaperItem[]>;
   findWallpaperById(id: string): Promise<WallpaperItem | null>;
   importLocalWallpaper(sourceFilePath: string, title?: string): Promise<ImportedLocalWallpaper>;
   importLocalWallpaperFolder(sourceDirPath: string): Promise<BatchImportResult>;
@@ -45,8 +49,22 @@ export function createWallpaperCollection(
   const resolveSteamLibraryPaths =
     options.resolveSteamLibraryPaths ?? defaultResolveSteamLibraryPaths;
 
+  let cachedSteamLibraryPaths: string[] | null = null;
+  let cachedWallpapersById: Map<string, WallpaperItem> | null = null;
+  let pendingListPromise: Promise<WallpaperItem[]> | null = null;
+
+  async function getSteamLibraryPaths(): Promise<string[]> {
+    if (cachedSteamLibraryPaths) {
+      return cachedSteamLibraryPaths;
+    }
+
+    const resolvedPaths = await resolveSteamLibraryPaths();
+    cachedSteamLibraryPaths = resolvedPaths;
+    return resolvedPaths;
+  }
+
   async function listSteamWallpapers(): Promise<SteamWallpaperItem[]> {
-    const libraryPaths = await resolveSteamLibraryPaths();
+    const libraryPaths = await getSteamLibraryPaths();
     if (libraryPaths.length === 0) {
       return [];
     }
@@ -54,45 +72,93 @@ export function createWallpaperCollection(
     return scanSteamWorkshopWallpapers(libraryPaths);
   }
 
-  // Returns local wallpapers first and Steam Workshop wallpapers second, each sorted by title.
-  async function listWallpapers(): Promise<WallpaperItem[]> {
+  async function scanAllWallpapers(): Promise<WallpaperItem[]> {
     const [localWallpapers, steamWallpapers] = await Promise.all([
       scanLocalWallpapers(localWallpapersDir),
       listSteamWallpapers(),
     ]);
 
-    return [...localWallpapers, ...steamWallpapers];
+    const allWallpapers = [...localWallpapers, ...steamWallpapers];
+
+    cachedWallpapersById = new Map(allWallpapers.map((item) => [item.id, item]));
+    return allWallpapers;
+  }
+
+  async function listWallpapers(options?: ListWallpapersOptions): Promise<WallpaperItem[]> {
+    const forceRefresh = options?.forceRefresh ?? false;
+
+    if (!forceRefresh && cachedWallpapersById) {
+      return Array.from(cachedWallpapersById.values());
+    }
+
+    if (pendingListPromise) {
+      return pendingListPromise;
+    }
+
+    const scanPromise = scanAllWallpapers()
+      .then((wallpapers) => {
+        return wallpapers;
+      })
+      .finally(() => {
+        if (pendingListPromise === scanPromise) {
+          pendingListPromise = null;
+        }
+      });
+
+    pendingListPromise = scanPromise;
+    return scanPromise;
   }
 
   async function findWallpaperById(id: string): Promise<WallpaperItem | null> {
-    if (id.startsWith('local:')) {
-      const localWallpapers = await scanLocalWallpapers(localWallpapersDir);
-      return localWallpapers.find((item) => item.id === id) ?? null;
+    if (!id.startsWith('local:') && !id.startsWith('steam:')) {
+      return null;
     }
 
-    if (id.startsWith('steam:')) {
-      const steamWallpapers = await listSteamWallpapers();
-      return steamWallpapers.find((item) => item.id === id) ?? null;
+    const wallpapers = await listWallpapers();
+    return wallpapers.find((item) => item.id === id) ?? null;
+  }
+
+  async function upsertCachedLocalWallpapers(updatedItems: readonly WallpaperItem[]): Promise<void> {
+    if (updatedItems.length === 0) {
+      return;
     }
 
-    return null;
+    if (pendingListPromise !== null) {
+      await pendingListPromise;
+    }
+
+    if (!cachedWallpapersById) {
+      return;
+    }
+
+    for (const item of updatedItems) {
+      if (item.id.startsWith('local:')) {
+        cachedWallpapersById.set(item.id, item);
+      }
+    }
   }
 
   async function importLocalWallpaper(
     sourceFilePath: string,
     title?: string,
   ): Promise<ImportedLocalWallpaper> {
-    return copyLocalWallpaper(localWallpapersDir, sourceFilePath, title);
+    const imported = await copyLocalWallpaper(localWallpapersDir, sourceFilePath, title);
+    await upsertCachedLocalWallpapers([imported]);
+    return imported;
   }
 
   async function importLocalWallpaperFolder(sourceDirPath: string): Promise<BatchImportResult> {
-    return copyLocalWallpaperFolder(localWallpapersDir, sourceDirPath);
+    const result = await copyLocalWallpaperFolder(localWallpapersDir, sourceDirPath);
+    await upsertCachedLocalWallpapers(result.imported);
+    return result;
   }
 
   async function importLocalWallpapers(
     sourcePaths: readonly string[],
   ): Promise<BatchImportResult> {
-    return copyLocalWallpapers(localWallpapersDir, sourcePaths);
+    const result = await copyLocalWallpapers(localWallpapersDir, sourcePaths);
+    await upsertCachedLocalWallpapers(result.imported);
+    return result;
   }
 
   async function renameLocalWallpaper(id: string, newTitle: string): Promise<WallpaperItem> {
@@ -100,7 +166,9 @@ export function createWallpaperCollection(
       throw new Error(`Cannot rename read-only wallpaper: ${id}`);
     }
 
-    return updateLocalWallpaperTitle(localWallpapersDir, id, newTitle);
+    const updated = await updateLocalWallpaperTitle(localWallpapersDir, id, newTitle);
+    await upsertCachedLocalWallpapers([updated]);
+    return updated;
   }
 
   async function deleteLocalWallpaper(id: string): Promise<boolean> {
@@ -108,7 +176,14 @@ export function createWallpaperCollection(
       throw new Error(`Cannot delete read-only wallpaper: ${id}`);
     }
 
-    return removeLocalWallpaper(localWallpapersDir, id);
+    const deleted = await removeLocalWallpaper(localWallpapersDir, id);
+    if (deleted) {
+      if (pendingListPromise !== null) {
+        await pendingListPromise;
+      }
+      cachedWallpapersById?.delete(id);
+    }
+    return deleted;
   }
 
   return {

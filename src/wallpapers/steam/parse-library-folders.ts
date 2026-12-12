@@ -67,17 +67,6 @@ export function parseLibraryFoldersVdf(
     }
   }
 
-  // Only inspect legacy numeric keys when modern "path" entries are absent, and require a path
-  // separator so app-size pairs inside modern "apps" blocks (for example, "431960" "123456") are never matched.
-  if (matchedModernEntries === 0) {
-    const legacyNumericPathPattern = /^\s*"\d+"\s+"([^"]+)"\s*$/gm;
-    for (const match of vdfContent.matchAll(legacyNumericPathPattern)) {
-      if (match[1] && looksLikeDirectoryPath(match[1])) {
-        addCandidate(match[1]);
-      }
-    }
-  }
-
   return results;
 }
 
