@@ -10,7 +10,7 @@ export { toPublicWallpaper } from './routes/wallpapers.js';
 export type { PublicWallpaperItem } from './routes/wallpapers.js';
 
 export { createWallpaperApp } from './routes/index.js';
-export type { RouteContext } from './routes/index.js';
+export type { RouteContext, WallpaperAppType } from './routes/index.js';
 
 export { startWallpaperServer } from './create-server.js';
 export type {

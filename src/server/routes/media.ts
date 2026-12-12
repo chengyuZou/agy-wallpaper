@@ -41,28 +41,24 @@ async function serveWallpaperAsset(
 }
 
 // Handles GET / HEAD for /media/:id/entry, /media/:id/preview, and /media/:id/files/*.
-export function createMediaRoutes(context: RouteContext): Hono {
-  const app = new Hono();
+export function createMediaRoutes(context: RouteContext) {
+  return new Hono()
+    .get('/:id/entry', (c) => {
+      return serveWallpaperAsset(c.req.raw, context, c.req.param('id'), { kind: 'entry' });
+    })
+    .get('/:id/preview', (c) => {
+      return serveWallpaperAsset(c.req.raw, context, c.req.param('id'), { kind: 'preview' });
+    })
+    .get('/:id/files/*', (c) => {
+      const marker = '/files/';
+      const markerIndex = c.req.path.indexOf(marker);
+      const rawRelativePath =
+        markerIndex >= 0 ? c.req.path.slice(markerIndex + marker.length) : '';
+      const relativePath = decodePathSegments(rawRelativePath);
 
-  app.get('/:id/entry', (c) => {
-    return serveWallpaperAsset(c.req.raw, context, c.req.param('id'), { kind: 'entry' });
-  });
-
-  app.get('/:id/preview', (c) => {
-    return serveWallpaperAsset(c.req.raw, context, c.req.param('id'), { kind: 'preview' });
-  });
-
-  app.get('/:id/files/*', (c) => {
-    const marker = '/files/';
-    const markerIndex = c.req.path.indexOf(marker);
-    const rawRelativePath = markerIndex >= 0 ? c.req.path.slice(markerIndex + marker.length) : '';
-    const relativePath = decodePathSegments(rawRelativePath);
-
-    return serveWallpaperAsset(c.req.raw, context, c.req.param('id'), {
-      kind: 'web-file',
-      relativePath,
+      return serveWallpaperAsset(c.req.raw, context, c.req.param('id'), {
+        kind: 'web-file',
+        relativePath,
+      });
     });
-  });
-
-  return app;
 }

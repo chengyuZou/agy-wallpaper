@@ -1,57 +1,45 @@
 import { Hono } from 'hono';
-import { HTTPException } from 'hono/http-exception';
+import { validator } from 'hono/validator';
+import type { WallpaperSettingsPatch } from '../../../settings/types.js';
 import type { RouteContext } from '../index.js';
 
-async function parseJsonObject(request: Request): Promise<Record<string, unknown>> {
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    throw new HTTPException(400, { message: 'Request body must be valid JSON.' });
+const settingsPatchValidator = validator('json', (value: WallpaperSettingsPatch, c) => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return c.json({ error: 'Expected a JSON object.' }, 400);
   }
 
-  if (!body || typeof body !== 'object' || Array.isArray(body)) {
-    throw new HTTPException(400, { message: 'Expected a JSON object.' });
-  }
-
-  return body as Record<string, unknown>;
-}
+  return value;
+});
 
 // Handles GET / PATCH /api/settings and POST /api/settings/reset.
-export function createSettingsRoutes(context: RouteContext): Hono {
-  const app = new Hono();
+// Keep chained return type inferred so hc<WallpaperAppType> preserves RPC input and output types.
+export function createSettingsRoutes(context: RouteContext) {
+  return new Hono()
+    .get('/', async (c) => {
+      const current = await context.settingsStore.load();
+      return c.json(current, 200);
+    })
+    .patch('/', settingsPatchValidator, async (c) => {
+      const body = c.req.valid('json');
+      const previous = await context.settingsStore.load();
+      const updated = await context.settingsStore.update(body);
 
-  app.get('/', async (c) => {
-    const current = await context.settingsStore.load();
-    return c.json(current);
-  });
+      if (updated.cdpPort !== previous.cdpPort) {
+        await context.updateCdpPort(updated.cdpPort);
+      }
 
-  app.patch('/', async (c) => {
-    const [previous, body] = await Promise.all([
-      context.settingsStore.load(),
-      parseJsonObject(c.req.raw),
-    ]);
-    const updated = await context.settingsStore.update(body);
+      await context.syncToWindows(updated);
+      return c.json(updated, 200);
+    })
+    .post('/reset', async (c) => {
+      const previous = await context.settingsStore.load();
+      const resetSettings = await context.settingsStore.reset();
 
-    if (updated.cdpPort !== previous.cdpPort) {
-      await context.updateCdpPort(updated.cdpPort);
-    }
+      if (resetSettings.cdpPort !== previous.cdpPort) {
+        await context.updateCdpPort(resetSettings.cdpPort);
+      }
 
-    await context.syncToWindows(updated);
-    return c.json(updated);
-  });
-
-  app.post('/reset', async (c) => {
-    const previous = await context.settingsStore.load();
-    const resetSettings = await context.settingsStore.reset();
-
-    if (resetSettings.cdpPort !== previous.cdpPort) {
-      await context.updateCdpPort(resetSettings.cdpPort);
-    }
-
-    await context.syncToWindows(resetSettings);
-    return c.json(resetSettings);
-  });
-
-  return app;
+      await context.syncToWindows(resetSettings);
+      return c.json(resetSettings, 200);
+    });
 }

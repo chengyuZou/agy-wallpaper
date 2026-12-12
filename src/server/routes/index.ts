@@ -45,29 +45,33 @@ function resolveSafeUiFilePath(uiDistDir: string, pathname: string): string | nu
   return resolvedTarget;
 }
 
-export function createWallpaperApp(context: RouteContext): Hono {
-  const app = new Hono();
+// Keep API route registration chained so ui/src/api/client.ts can infer routes via hc<WallpaperAppType>.
+function createApiRoutes(context: RouteContext) {
+  return new Hono()
+    .use(
+      '*',
+      cors({
+        origin: '*',
+        allowMethods: ['GET', 'HEAD', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+        allowHeaders: ['Content-Type', 'Range', 'X-Filename'],
+        exposeHeaders: ['Content-Range', 'Accept-Ranges', 'Content-Length', 'ETag'],
+      }),
+    )
+    // Required by Chromium Private Network Access when the injected workbench fetches localhost media.
+    .use('*', async (c, next) => {
+      await next();
+      c.header('Access-Control-Allow-Private-Network', 'true');
+    })
+    .route('/api/status', createSystemStatusRoutes(context))
+    .route('/api/settings', createSettingsRoutes(context))
+    .route('/api/wallpapers', createWallpaperRoutes(context))
+    .route('/media', createMediaRoutes(context));
+}
 
-  app.use(
-    '*',
-    cors({
-      origin: '*',
-      allowMethods: ['GET', 'HEAD', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowHeaders: ['Content-Type', 'Range', 'X-Filename'],
-      exposeHeaders: ['Content-Range', 'Accept-Ranges', 'Content-Length', 'ETag'],
-    }),
-  );
+export type WallpaperAppType = ReturnType<typeof createApiRoutes>;
 
-  // Required by Chromium Private Network Access when the injected workbench fetches localhost media.
-  app.use('*', async (c, next) => {
-    await next();
-    c.header('Access-Control-Allow-Private-Network', 'true');
-  });
-
-  app.route('/api/status', createSystemStatusRoutes(context));
-  app.route('/api/settings', createSettingsRoutes(context));
-  app.route('/api/wallpapers', createWallpaperRoutes(context));
-  app.route('/media', createMediaRoutes(context));
+export function createWallpaperApp(context: RouteContext) {
+  const app = createApiRoutes(context);
 
   if (context.uiDistDir) {
     const uiDistDir = context.uiDistDir;

@@ -1,28 +1,18 @@
-import type { WallpaperSettings } from '../settings/index.js';
-import type { WallpaperItem } from '../wallpapers/index.js';
 import { fetchCdpTargets, isAntigravityWindowTarget } from './discover-targets.js';
 import type { CdpTarget } from './discover-targets.js';
 import { connectCdpSession } from './session.js';
 import type { CdpConnection } from './session.js';
+import type {
+  CdpConnectionState,
+  CdpWatcherStatus,
+  InjectedWallpaperState,
+} from './types.js';
 
-export type CdpConnectionState = 'waiting' | 'connected' | 'stopped';
-
-// Payload pushed over CDP into window.__agyWallpaper.apply(...).
-export type InjectedWallpaperState = Omit<
-  WallpaperSettings,
-  'activeWallpaperId' | 'cdpPort'
-> & {
-  readonly wallpaper:
-    | (Pick<WallpaperItem, 'id' | 'mediaType'> & { readonly entryUrl: string })
-    | null;
-};
-
-export interface CdpWatcherStatus {
-  readonly state: CdpConnectionState;
-  readonly cdpPort: number;
-  readonly connectedWindowCount: number;
-  readonly lastError: string | null;
-}
+export type {
+  CdpConnectionState,
+  CdpWatcherStatus,
+  InjectedWallpaperState,
+} from './types.js';
 
 export interface CdpWatcherOptions {
   readonly cdpPort: number;

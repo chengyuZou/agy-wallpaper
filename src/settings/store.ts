@@ -22,6 +22,17 @@ function getErrorCode(error: unknown): string | undefined {
 
 export function createSettingsStore(settingsFilePath: string): SettingsStore {
   const resolvedFilePath = path.resolve(settingsFilePath);
+  // Serialize read-modify-write disk updates so concurrent PATCH requests never clobber each other.
+  let writeQueue: Promise<void> = Promise.resolve();
+
+  function enqueueWrite<T>(operation: () => Promise<T>): Promise<T> {
+    const task = writeQueue.then(operation);
+    writeQueue = task.then(
+      () => undefined,
+      () => undefined,
+    );
+    return task;
+  }
 
   async function saveAtomically(settings: WallpaperSettings): Promise<void> {
     await mkdir(path.dirname(resolvedFilePath), { recursive: true });
@@ -55,17 +66,21 @@ export function createSettingsStore(settingsFilePath: string): SettingsStore {
     }
   }
 
-  async function update(rawPatch: unknown): Promise<WallpaperSettings> {
-    const current = await load();
-    const next = mergeWallpaperSettings(rawPatch, current);
-    await saveAtomically(next);
-    return next;
+  function update(rawPatch: unknown): Promise<WallpaperSettings> {
+    return enqueueWrite(async () => {
+      const current = await load();
+      const next = mergeWallpaperSettings(rawPatch, current);
+      await saveAtomically(next);
+      return next;
+    });
   }
 
-  async function reset(): Promise<WallpaperSettings> {
-    const defaults: WallpaperSettings = { ...DEFAULT_WALLPAPER_SETTINGS };
-    await saveAtomically(defaults);
-    return defaults;
+  function reset(): Promise<WallpaperSettings> {
+    return enqueueWrite(async () => {
+      const defaults: WallpaperSettings = { ...DEFAULT_WALLPAPER_SETTINGS };
+      await saveAtomically(defaults);
+      return defaults;
+    });
   }
 
   return {
