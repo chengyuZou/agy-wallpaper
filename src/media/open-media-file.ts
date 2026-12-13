@@ -1,6 +1,7 @@
 import { createReadStream } from 'node:fs';
 import type { ReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
+import { getErrorCode } from '../platform/fs-helpers.js';
 import { getMediaMimeType } from './mime-types.js';
 
 export const DEFAULT_STREAM_HIGH_WATER_MARK_BYTES = 256 * 1024;
@@ -17,15 +18,6 @@ export interface MediaFileMetadata {
   readonly mtimeMs: number;
   readonly etag: string;
   readonly mimeType: string;
-}
-
-function getErrorCode(error: unknown): string | undefined {
-  if (error && typeof error === 'object' && 'code' in error) {
-    const code = (error as { code?: unknown }).code;
-    return typeof code === 'string' ? code : undefined;
-  }
-
-  return undefined;
 }
 
 export async function inspectMediaFile(filePath: string): Promise<MediaFileMetadata | null> {
@@ -52,21 +44,13 @@ export async function inspectMediaFile(filePath: string): Promise<MediaFileMetad
   }
 }
 
+// Expects a validated ByteRange (for example, from parseHttpRange) when slicing a file.
 export function openMediaReadStream(
   filePath: string,
   range?: ByteRange,
   highWaterMarkBytes: number = DEFAULT_STREAM_HIGH_WATER_MARK_BYTES,
 ): ReadStream {
   if (range) {
-    if (
-      !Number.isSafeInteger(range.start) ||
-      !Number.isSafeInteger(range.end) ||
-      range.start < 0 ||
-      range.end < range.start
-    ) {
-      throw new Error(`Invalid byte range: ${range.start}-${range.end}`);
-    }
-
     return createReadStream(filePath, {
       start: range.start,
       end: range.end,

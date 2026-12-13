@@ -1,8 +1,8 @@
-import path from 'node:path';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { HTTPException } from 'hono/http-exception';
-import type { CdpWatcherStatus } from '../../cdp/index.js';
+import type { CdpStatus } from '../../cdp/index.js';
+import { resolveSafeChildPath } from '../../platform/fs-helpers.js';
 import type { SettingsStore, WallpaperSettings } from '../../settings/index.js';
 import type { WallpaperCollection } from '../../wallpapers/index.js';
 import { createDiskFileResponse } from '../http/send-file.js';
@@ -14,7 +14,7 @@ import { createWallpaperRoutes } from './wallpapers.js';
 export interface RouteContext {
   readonly wallpapers: WallpaperCollection;
   readonly settingsStore: SettingsStore;
-  readonly getCdpStatus: () => CdpWatcherStatus;
+  readonly getCdpStatus: () => CdpStatus;
   readonly syncToWindows: (settings: WallpaperSettings) => Promise<void>;
   readonly updateCdpPort: (nextPort: number) => Promise<void>;
   readonly uiDistDir: string | null;
@@ -66,26 +66,17 @@ function isWebSubFilePath(pathname: string): boolean {
 function resolveSafeUiFilePath(uiDistDir: string, pathname: string): string | null {
   const relativeUrlPath = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
 
-  let decodedSegments: string[];
+  let decodedRelativePath: string;
   try {
-    decodedSegments = relativeUrlPath.split('/').map((segment) => decodeURIComponent(segment));
+    decodedRelativePath = relativeUrlPath
+      .split('/')
+      .map((segment) => decodeURIComponent(segment))
+      .join('/');
   } catch {
     return null;
   }
 
-  const resolvedRoot = path.resolve(uiDistDir);
-  const resolvedTarget = path.resolve(resolvedRoot, ...decodedSegments);
-  const relativeFromRoot = path.relative(resolvedRoot, resolvedTarget);
-
-  if (
-    !relativeFromRoot ||
-    relativeFromRoot.startsWith('..') ||
-    path.isAbsolute(relativeFromRoot)
-  ) {
-    return null;
-  }
-
-  return resolvedTarget;
+  return resolveSafeChildPath(uiDistDir, decodedRelativePath);
 }
 
 // Keep API route registration chained so ui/src/api/client.ts can infer routes via hc<WallpaperAppType>.

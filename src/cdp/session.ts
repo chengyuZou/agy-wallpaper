@@ -3,6 +3,7 @@ export interface CdpConnection {
     method: string,
     params?: Record<string, unknown>,
   ): Promise<TResult>;
+  onEvent(method: string, listener: () => void): void;
   onDisconnect(listener: () => void): void;
   close(): void;
 }
@@ -20,6 +21,7 @@ interface PendingCdpCommand {
 
 interface CdpResponseMessage {
   readonly id?: number;
+  readonly method?: string;
   readonly result?: unknown;
   readonly error?: { readonly message?: string };
 }
@@ -52,7 +54,6 @@ export async function connectCdpSession(
   webSocketUrl: string,
   options: ConnectCdpSessionOptions = {},
 ): Promise<CdpConnection> {
-  ensureLoopbackBypassProxy();
 
   const connectTimeoutMs = options.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS;
   const commandTimeoutMs = options.commandTimeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS;
@@ -86,12 +87,10 @@ export async function connectCdpSession(
 
   let nextCommandId = 0;
   const pendingCommands = new Map<number, PendingCdpCommand>();
+  const eventListeners = new Map<string, Set<() => void>>();
   const disconnectListeners = new Set<() => void>();
 
   socket.addEventListener('message', (event) => {
-    if (pendingCommands.size === 0) {
-      return;
-    }
 
     const rawData = typeof event.data === 'string' ? event.data : String(event.data);
     let parsed: CdpResponseMessage;
@@ -102,6 +101,14 @@ export async function connectCdpSession(
     }
 
     if (typeof parsed.id !== 'number') {
+      if (typeof parsed.method === 'string') {
+        const listeners = eventListeners.get(parsed.method);
+        if (listeners) {
+          for (const listener of listeners) {
+            listener();
+          }
+        }
+      }
       return;
     }
 
@@ -127,6 +134,7 @@ export async function connectCdpSession(
       pending.reject(new Error('CDP connection closed before command completed.'));
     }
     pendingCommands.clear();
+    eventListeners.clear();
 
     for (const listener of disconnectListeners) {
       listener();
@@ -163,6 +171,19 @@ export async function connectCdpSession(
     });
   }
 
+  function onEvent(method: string, listener: () => void): void {
+    if (socket.readyState === WebSocket.CLOSED || socket.readyState === WebSocket.CLOSING) {
+      return;
+    }
+
+    let listeners = eventListeners.get(method);
+    if (!listeners) {
+      listeners = new Set<() => void>();
+      eventListeners.set(method, listeners);
+    }
+    listeners.add(listener);
+  }
+
   function onDisconnect(listener: () => void): void {
     if (socket.readyState === WebSocket.CLOSED || socket.readyState === WebSocket.CLOSING) {
       listener();
@@ -180,6 +201,7 @@ export async function connectCdpSession(
 
   return {
     send,
+    onEvent,
     onDisconnect,
     close,
   };

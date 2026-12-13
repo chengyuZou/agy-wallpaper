@@ -1,8 +1,10 @@
+import type { Readable } from 'node:stream';
 import {
   deleteLocalWallpaper as removeLocalWallpaper,
   importLocalWallpaper as copyLocalWallpaper,
   importLocalWallpaperFolder as copyLocalWallpaperFolder,
   importLocalWallpapers as copyLocalWallpapers,
+  importLocalWallpaperStream as writeLocalWallpaperStream,
   renameLocalWallpaper as updateLocalWallpaperTitle,
 } from './local/manage-local.js';
 import type { BatchImportResult, ImportedLocalWallpaper } from './local/manage-local.js';
@@ -27,6 +29,11 @@ export interface WallpaperCollection {
   listWallpapers(options?: ListWallpapersOptions): Promise<WallpaperItem[]>;
   findWallpaperById(id: string): Promise<WallpaperItem | null>;
   importLocalWallpaper(sourceFilePath: string, title?: string): Promise<ImportedLocalWallpaper>;
+  importLocalWallpaperStream(
+    fileName: string,
+    sourceStream: Readable,
+    title?: string,
+  ): Promise<ImportedLocalWallpaper>;
   importLocalWallpaperFolder(sourceDirPath: string): Promise<BatchImportResult>;
   importLocalWallpapers(sourcePaths: readonly string[]): Promise<BatchImportResult>;
   renameLocalWallpaper(id: string, newTitle: string): Promise<WallpaperItem>;
@@ -159,6 +166,21 @@ export function createWallpaperCollection(
     return imported;
   }
 
+  async function importLocalWallpaperStream(
+    fileName: string,
+    sourceStream: Readable,
+    title?: string,
+  ): Promise<ImportedLocalWallpaper> {
+    const imported = await writeLocalWallpaperStream(
+      localWallpapersDir,
+      fileName,
+      sourceStream,
+      title,
+    );
+    await upsertCachedLocalWallpapers([imported]);
+    return imported;
+  }
+
   async function importLocalWallpaperFolder(sourceDirPath: string): Promise<BatchImportResult> {
     const result = await copyLocalWallpaperFolder(localWallpapersDir, sourceDirPath);
     await upsertCachedLocalWallpapers(result.imported);
@@ -202,6 +224,7 @@ export function createWallpaperCollection(
     listWallpapers,
     findWallpaperById,
     importLocalWallpaper,
+    importLocalWallpaperStream,
     importLocalWallpaperFolder,
     importLocalWallpapers,
     renameLocalWallpaper,

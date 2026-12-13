@@ -10,6 +10,7 @@ export type {
 export {
   PROJECT_JSON_FILE_NAME,
   readProjectDir,
+  validateProjectDir,
 } from './read-project-dir.js';
 export type {
   ReadProjectDirOptions,
@@ -26,17 +27,23 @@ export type {
 
 export {
   LOCAL_ALLOWED_MEDIA_TYPES,
+  LOCAL_IMAGE_EXTENSION_LIST,
   LOCAL_IMAGE_EXTENSIONS,
+  LOCAL_MEDIA_EXTENSION_LIST,
+  LOCAL_VIDEO_EXTENSION_LIST,
   LOCAL_VIDEO_EXTENSIONS,
   detectLocalFileMediaType,
+  resolveLocalWallpapersDir,
   scanLocalWallpapers,
 } from './local/scan-local.js';
 
 export {
+  WallpaperNotFoundError,
   deleteLocalWallpaper,
   importLocalWallpaper,
   importLocalWallpaperFolder,
   importLocalWallpapers,
+  importLocalWallpaperStream,
   renameLocalWallpaper,
 } from './local/manage-local.js';
 export type {

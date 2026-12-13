@@ -3,7 +3,7 @@ import type { WallpaperItem } from '../wallpapers/types.js';
 
 export type CdpConnectionState = 'waiting' | 'connected' | 'stopped';
 
-export interface CdpWatcherStatus {
+export interface CdpStatus {
   readonly state: CdpConnectionState;
   readonly cdpPort: number;
   readonly connectedWindowCount: number;

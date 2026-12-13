@@ -1,5 +1,3 @@
-import { ensureLoopbackBypassProxy } from './session.js';
-
 export interface CdpTarget {
   readonly id: string;
   readonly type: string;
@@ -15,7 +13,7 @@ export interface FetchCdpTargetsOptions {
 
 const DEFAULT_FETCH_TIMEOUT_MS = 3000;
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+function isRecord(value: unknown): boolean {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
@@ -24,37 +22,33 @@ function parseTarget(raw: unknown): CdpTarget | null {
     return null;
   }
 
-  if (typeof raw['id'] !== 'string' || typeof raw['type'] !== 'string') {
+  const record = raw as Record<string, unknown>;
+  if (typeof record['id'] !== 'string' || typeof record['type'] !== 'string') {
     return null;
   }
 
   const target: CdpTarget = {
-    id: raw['id'],
-    type: raw['type'],
-    title: typeof raw['title'] === 'string' ? raw['title'] : '',
-    url: typeof raw['url'] === 'string' ? raw['url'] : '',
-    ...(typeof raw['webSocketDebuggerUrl'] === 'string'
-      ? { webSocketDebuggerUrl: raw['webSocketDebuggerUrl'] }
+    id: record['id'],
+    type: record['type'],
+    title: typeof record['title'] === 'string' ? record['title'] : '',
+    url: typeof record['url'] === 'string' ? record['url'] : '',
+    ...(typeof record['webSocketDebuggerUrl'] === 'string'
+      ? { webSocketDebuggerUrl: record['webSocketDebuggerUrl'] }
       : {}),
   };
 
   return target;
 }
 
-// Filters Chromium's /json/list down to top-level Antigravity main windows,
+// Filters Chromium's /json/list down to top-level Antigravity 2.0 main windows,
 // excluding background workers, DevTools, and nested sidecar iframes.
-export function isAntigravityWindowTarget(target: CdpTarget, customMatch?: string): boolean {
+export function isAntigravityWindowTarget(target: CdpTarget): boolean {
   if (target.type !== 'page' || !target.webSocketDebuggerUrl) {
     return false;
   }
 
   if (target.url.startsWith('devtools://')) {
     return false;
-  }
-
-  if (customMatch && customMatch.trim().length > 0) {
-    const needle = customMatch.trim().toLowerCase();
-    return `${target.title} ${target.url}`.toLowerCase().includes(needle);
   }
 
   let parsedUrl: URL;
@@ -64,23 +58,19 @@ export function isAntigravityWindowTarget(target: CdpTarget, customMatch?: strin
     return false;
   }
 
-  const isLocalAntigravityHub =
+  return (
     parsedUrl.protocol === 'https:' &&
     parsedUrl.hostname === '127.0.0.1' &&
     (parsedUrl.pathname === '/' ||
       /^\/c(?:\/|$)/.test(parsedUrl.pathname) ||
-      target.title.includes('Antigravity'));
-
-  const isWorkbenchUrl = /workbench(?:\.html|[-./])/i.test(target.url);
-
-  return isLocalAntigravityHub || isWorkbenchUrl;
+      target.title.includes('Antigravity'))
+  );
 }
 
 export async function fetchCdpTargets(
   cdpPort: number,
   options: FetchCdpTargetsOptions = {},
 ): Promise<CdpTarget[]> {
-  ensureLoopbackBypassProxy();
 
   const timeoutMs = options.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS;
   const fetchImpl = options.fetchImpl ?? fetch;

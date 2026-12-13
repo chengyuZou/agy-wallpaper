@@ -3,6 +3,7 @@ import { stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { getErrorCode } from '../../platform/fs-helpers.js';
 
 const execAsync = promisify(exec);
 
@@ -21,17 +22,6 @@ export interface FindSteamInstallPathOptions {
   readonly env?: NodeJS.ProcessEnv;
   readonly queryWindowsRegistry?: (key: string, valueName: string) => Promise<string | null>;
   readonly directoryExists?: (candidatePath: string) => Promise<boolean>;
-}
-
-function getErrorCode(error: unknown): string | number | undefined {
-  if (error && typeof error === 'object' && 'code' in error) {
-    const code = (error as { code?: unknown }).code;
-    if (typeof code === 'string' || typeof code === 'number') {
-      return code;
-    }
-  }
-
-  return undefined;
 }
 
 async function defaultDirectoryExists(candidatePath: string): Promise<boolean> {

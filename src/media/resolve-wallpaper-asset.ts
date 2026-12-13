@@ -1,6 +1,5 @@
-import path from 'node:path';
+import { resolveSafeChildPath } from '../platform/fs-helpers.js';
 import type { WallpaperItem } from '../wallpapers/types.js';
-import { getMediaMimeType } from './mime-types.js';
 
 export type WallpaperAssetRequest =
   // Main playable file rendered in the Antigravity background (image, video, or web entry HTML).
@@ -10,70 +9,40 @@ export type WallpaperAssetRequest =
   // Relative JS/CSS/image asset loaded by a "web" wallpaper's iframe; rejected for image/video wallpapers.
   | { readonly kind: 'web-file'; readonly relativePath: string };
 
-export interface ResolvedWallpaperAsset {
-  readonly filePath: string;
-  readonly mimeType: string;
+// Builds the HTTP path for a wallpaper's playable entry asset, shared by API responses and CDP payloads.
+export function buildMediaEntryPath(wallpaperId: string): string {
+  return `/media/${encodeURIComponent(wallpaperId)}/entry`;
 }
 
-// Ensures requested relative web assets stay inside the wallpaper's rootDir.
-function resolveSafeChildFile(rootDir: string, relativePath: string): string | null {
-  const cleaned = relativePath.trim();
-  if (!cleaned || cleaned.includes('\0') || path.isAbsolute(cleaned)) {
-    return null;
-  }
-
-  const resolvedRoot = path.resolve(rootDir);
-  const resolvedTarget = path.resolve(resolvedRoot, cleaned);
-  const relativeFromRoot = path.relative(resolvedRoot, resolvedTarget);
-
-  if (
-    !relativeFromRoot ||
-    relativeFromRoot.startsWith('..') ||
-    path.isAbsolute(relativeFromRoot)
-  ) {
-    return null;
-  }
-
-  return resolvedTarget;
-}
-
-function toResolvedAsset(filePath: string): ResolvedWallpaperAsset {
-  return {
-    filePath,
-    mimeType: getMediaMimeType(filePath),
-  };
+// Builds the HTTP path for a wallpaper's thumbnail preview asset.
+export function buildMediaPreviewPath(wallpaperId: string): string {
+  return `/media/${encodeURIComponent(wallpaperId)}/preview`;
 }
 
 // Maps a wallpaper and logical asset request (entry, preview, or web sub-file) to a verified disk path.
 export function resolveWallpaperAsset(
   wallpaper: WallpaperItem,
   request: WallpaperAssetRequest,
-): ResolvedWallpaperAsset | null {
+): string | null {
   if (request.kind === 'entry') {
     if (wallpaper.mediaType === 'web') {
-      const entryPath = resolveSafeChildFile(wallpaper.rootDir, wallpaper.entryHtmlFile);
-      return entryPath ? toResolvedAsset(entryPath) : null;
+      return resolveSafeChildPath(wallpaper.rootDir, wallpaper.entryHtmlFile);
     }
 
-    return toResolvedAsset(wallpaper.filePath);
+    return wallpaper.filePath;
   }
 
   if (request.kind === 'preview') {
     if (wallpaper.mediaType === 'image') {
-      return toResolvedAsset(wallpaper.filePath);
+      return wallpaper.filePath;
     }
 
-    if (!wallpaper.previewImagePath) {
-      return null;
-    }
-
-    return toResolvedAsset(wallpaper.previewImagePath);
+    return wallpaper.previewImagePath ?? null;
   }
 
   if (wallpaper.mediaType !== 'web') {
     return null;
   }
 
-  const subFilePath = resolveSafeChildFile(wallpaper.rootDir, request.relativePath);
-  return subFilePath ? toResolvedAsset(subFilePath) : null;
+  return resolveSafeChildPath(wallpaper.rootDir, request.relativePath);
 }

@@ -1,10 +1,27 @@
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
-import { readProjectDir } from '../read-project-dir.js';
+import { getErrorCode } from '../../platform/fs-helpers.js';
+import {
+  DEFAULT_SCAN_CONCURRENCY,
+  mapWithConcurrency,
+  readProjectDir,
+} from '../read-project-dir.js';
 import type { WallpaperItem, WallpaperMediaType } from '../types.js';
+import {
+  LOCAL_IMAGE_EXTENSION_LIST,
+  LOCAL_IMAGE_EXTENSIONS,
+  LOCAL_MEDIA_EXTENSION_LIST,
+  LOCAL_VIDEO_EXTENSION_LIST,
+  LOCAL_VIDEO_EXTENSIONS,
+} from './media-extensions.js';
 
-export const LOCAL_IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp']);
-export const LOCAL_VIDEO_EXTENSIONS = new Set(['.mp4', '.webm', '.m4v', '.mov']);
+export {
+  LOCAL_IMAGE_EXTENSION_LIST,
+  LOCAL_IMAGE_EXTENSIONS,
+  LOCAL_MEDIA_EXTENSION_LIST,
+  LOCAL_VIDEO_EXTENSION_LIST,
+  LOCAL_VIDEO_EXTENSIONS,
+};
 
 export const LOCAL_ALLOWED_MEDIA_TYPES: ReadonlySet<WallpaperMediaType> = new Set([
   'image',
@@ -12,13 +29,8 @@ export const LOCAL_ALLOWED_MEDIA_TYPES: ReadonlySet<WallpaperMediaType> = new Se
   'web',
 ]);
 
-function getErrorCode(error: unknown): string | undefined {
-  if (error && typeof error === 'object' && 'code' in error) {
-    const code = (error as { code?: unknown }).code;
-    return typeof code === 'string' ? code : undefined;
-  }
-
-  return undefined;
+export function resolveLocalWallpapersDir(dataDir: string): string {
+  return path.join(dataDir, 'wallpapers');
 }
 
 export function detectLocalFileMediaType(filePath: string): 'image' | 'video' | null {
@@ -34,7 +46,7 @@ export function detectLocalFileMediaType(filePath: string): 'image' | 'video' | 
   return null;
 }
 
-// Scans project.json subdirectories as well as loose image/video files placed directly in localDir.
+// Scans project.json subdirectories inside localDir.
 export async function scanLocalWallpapers(localDir: string): Promise<WallpaperItem[]> {
   const resolvedLocalDir = path.resolve(localDir);
 
@@ -50,58 +62,20 @@ export async function scanLocalWallpapers(localDir: string): Promise<WallpaperIt
     return [];
   }
 
-  const wallpapers: WallpaperItem[] = [];
-
-  for (const entry of dirEntries) {
-    if (entry.isDirectory()) {
-      const itemDir = path.join(resolvedLocalDir, entry.name);
-      const item = await readProjectDir({
+  const projectDirs = dirEntries.filter((entry) => entry.isDirectory());
+  const scannedItems = await mapWithConcurrency(
+    projectDirs,
+    DEFAULT_SCAN_CONCURRENCY,
+    (entry) =>
+      readProjectDir({
         source: 'local',
         itemId: entry.name,
-        itemDir,
+        itemDir: path.join(resolvedLocalDir, entry.name),
         allowedTypes: LOCAL_ALLOWED_MEDIA_TYPES,
-      });
+      }),
+  );
 
-      if (item) {
-        wallpapers.push(item);
-      }
-      continue;
-    }
-
-    if (!entry.isFile()) {
-      continue;
-    }
-
-    const mediaType = detectLocalFileMediaType(entry.name);
-    if (!mediaType) {
-      continue;
-    }
-
-    const filePath = path.join(resolvedLocalDir, entry.name);
-    const title = path.parse(entry.name).name;
-    const id = `local:${entry.name}`;
-
-    if (mediaType === 'image') {
-      wallpapers.push({
-        id,
-        source: 'local',
-        mediaType: 'image',
-        title,
-        fileName: entry.name,
-        filePath,
-      });
-    } else {
-      wallpapers.push({
-        id,
-        source: 'local',
-        mediaType: 'video',
-        title,
-        fileName: entry.name,
-        filePath,
-        previewImagePath: null,
-      });
-    }
-  }
+  const wallpapers = scannedItems.filter((item): item is WallpaperItem => item !== null);
 
   wallpapers.sort((left, right) => {
     const titleOrder = left.title.localeCompare(right.title);

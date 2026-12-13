@@ -1,7 +1,12 @@
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
-import { readProjectDir } from '../read-project-dir.js';
-import type { VideoWallpaper, WallpaperMediaType, WebWallpaper } from '../types.js';
+import { getErrorCode } from '../../platform/fs-helpers.js';
+import {
+  DEFAULT_SCAN_CONCURRENCY,
+  mapWithConcurrency,
+  readProjectDir,
+} from '../read-project-dir.js';
+import type { VideoWallpaper, WallpaperItem, WallpaperMediaType, WebWallpaper } from '../types.js';
 
 export const WALLPAPER_ENGINE_APP_ID = '431960';
 
@@ -9,13 +14,8 @@ export type SteamWallpaperItem = VideoWallpaper | WebWallpaper;
 
 const STEAM_ALLOWED_MEDIA_TYPES: ReadonlySet<WallpaperMediaType> = new Set(['video', 'web']);
 
-function getErrorCode(error: unknown): string | undefined {
-  if (error && typeof error === 'object' && 'code' in error) {
-    const code = (error as { code?: unknown }).code;
-    return typeof code === 'string' ? code : undefined;
-  }
-
-  return undefined;
+function isSteamWallpaperItem(item: WallpaperItem | null): item is SteamWallpaperItem {
+  return item !== null && item.mediaType !== 'image';
 }
 
 export async function scanSteamWorkshopWallpapers(
@@ -45,29 +45,30 @@ export async function scanSteamWorkshopWallpapers(
       continue;
     }
 
-    for (const entry of entries) {
-      if (!entry.isDirectory()) {
+    const pendingDirs = entries.filter(
+      (entry) => entry.isDirectory() && !seenWorkshopIds.has(entry.name),
+    );
+
+    const scannedItems = await mapWithConcurrency(
+      pendingDirs,
+      DEFAULT_SCAN_CONCURRENCY,
+      async (entry) => ({
+        workshopId: entry.name,
+        wallpaper: await readProjectDir({
+          source: 'steam',
+          itemId: entry.name,
+          itemDir: path.join(workshopDir, entry.name),
+          allowedTypes: STEAM_ALLOWED_MEDIA_TYPES,
+        }),
+      }),
+    );
+
+    for (const { workshopId, wallpaper } of scannedItems) {
+      if (!isSteamWallpaperItem(wallpaper)) {
         continue;
       }
 
-      const workshopId = entry.name;
-      if (seenWorkshopIds.has(workshopId)) {
-        // Deduplicate workshop IDs left behind across multiple Steam drives.
-        continue;
-      }
-
-      const itemDir = path.join(workshopDir, workshopId);
-      const wallpaper = await readProjectDir({
-        source: 'steam',
-        itemId: workshopId,
-        itemDir,
-        allowedTypes: STEAM_ALLOWED_MEDIA_TYPES,
-      });
-
-      if (!wallpaper || wallpaper.mediaType === 'image') {
-        continue;
-      }
-
+      // Deduplicate workshop IDs left behind across multiple Steam drives.
       seenWorkshopIds.add(workshopId);
       wallpapers.push(wallpaper);
     }

@@ -1,10 +1,11 @@
 export { getMediaMimeType } from './mime-types.js';
 
-export { resolveWallpaperAsset } from './resolve-wallpaper-asset.js';
-export type {
-  ResolvedWallpaperAsset,
-  WallpaperAssetRequest,
+export {
+  buildMediaEntryPath,
+  buildMediaPreviewPath,
+  resolveWallpaperAsset,
 } from './resolve-wallpaper-asset.js';
+export type { WallpaperAssetRequest } from './resolve-wallpaper-asset.js';
 
 export {
   DEFAULT_STREAM_HIGH_WATER_MARK_BYTES,

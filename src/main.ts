@@ -1,20 +1,31 @@
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createCdpWatcher } from './cdp/index.js';
-import type { CdpWatcher, CdpWatcherStatus, InjectedWallpaperState } from './cdp/index.js';
+import { buildInjectedWallpaperState, createCdpWindowInjector } from './cdp/index.js';
+import type { CdpWindowInjector } from './cdp/index.js';
+import { getErrorCode } from './platform/fs-helpers.js';
+import { resolveDataDir } from './platform/resolve-data-dir.js';
 import {
-  resolveDataDir,
-  resolveLocalWallpapersDir,
-  resolveSettingsFilePath,
-} from './platform/resolve-data-dir.js';
-import { startWallpaperServer } from './server/index.js';
-import type { WallpaperServer } from './server/index.js';
-import { createSettingsStore } from './settings/index.js';
-import type { WallpaperSettings } from './settings/index.js';
-import { createWallpaperCollection } from './wallpapers/index.js';
+  SIDECAR_IDENTITY_HEADER,
+  SIDECAR_IDENTITY_VALUE,
+  startWallpaperServer,
+} from './server/index.js';
+import type { StartWallpaperServerOptions, WallpaperServer } from './server/index.js';
+import { createSettingsStore, resolveSettingsFilePath } from './settings/index.js';
+import { createWallpaperCollection, resolveLocalWallpapersDir } from './wallpapers/index.js';
 
 const DEFAULT_SIDECAR_PORT = 32190;
+const EXISTING_SIDECAR_PROBE_TIMEOUT_MS = 1000;
+
+export class SidecarAlreadyRunningError extends Error {
+  readonly baseUrl: string;
+
+  constructor(baseUrl: string) {
+    super(`Another agy-wallpaper sidecar is already running on ${baseUrl}.`);
+    this.name = 'SidecarAlreadyRunningError';
+    this.baseUrl = baseUrl;
+  }
+}
 
 export interface StartSidecarOptions {
   readonly port?: number;
@@ -25,7 +36,7 @@ export interface StartSidecarOptions {
 
 export interface SidecarRuntime {
   readonly server: WallpaperServer;
-  readonly cdpWatcher: CdpWatcher;
+  readonly cdpInjector: CdpWindowInjector;
   stop(): Promise<void>;
 }
 
@@ -70,7 +81,51 @@ async function loadInjectorBundle(injectorScriptPath: string): Promise<string> {
   }
 }
 
+function ensureSupportedNodeRuntime(): void {
+  if (typeof WebSocket === 'undefined') {
+    throw new Error(
+      `agy-wallpaper requires Node.js 22 or newer (global WebSocket is unavailable on ${process.version}).`,
+    );
+  }
+}
+
+async function isExistingWallpaperSidecar(port: number): Promise<boolean> {
+  try {
+    const response = await fetch(`http://127.0.0.1:${port}/api/status`, {
+      signal: AbortSignal.timeout(EXISTING_SIDECAR_PROBE_TIMEOUT_MS),
+    });
+    return (
+      response.ok && response.headers.get(SIDECAR_IDENTITY_HEADER) === SIDECAR_IDENTITY_VALUE
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function startServerWithPortFallback(
+  options: StartWallpaperServerOptions,
+): Promise<WallpaperServer> {
+  try {
+    return await startWallpaperServer(options);
+  } catch (error) {
+    if (getErrorCode(error) !== 'EADDRINUSE' || options.port === 0) {
+      throw error;
+    }
+
+    if (await isExistingWallpaperSidecar(options.port)) {
+      throw new SidecarAlreadyRunningError(`http://127.0.0.1:${options.port}`);
+    }
+
+    console.warn(
+      `[agy-wallpaper] Port ${options.port} is occupied by another process; falling back to an available port.`,
+    );
+    return startWallpaperServer({ ...options, port: 0 });
+  }
+}
+
 export async function startSidecar(options: StartSidecarOptions = {}): Promise<SidecarRuntime> {
+  ensureSupportedNodeRuntime();
+
   const port = options.port ?? resolveSidecarPort();
   const dataDir = options.dataDir ?? resolveDataDir();
   const localWallpapersDir = resolveLocalWallpapersDir(dataDir);
@@ -91,89 +146,48 @@ export async function startSidecar(options: StartSidecarOptions = {}): Promise<S
     resolveExistingDir(path.join(distDir, 'ui')),
   ]);
 
-  let cdpWatcher: CdpWatcher | null = null;
+  const cdpInjector = createCdpWindowInjector({
+    cdpPort: initialSettings.cdpPort,
+    injectorBundleCode,
+  });
   let serverBaseUrl = '';
 
-  async function buildInjectedState(settings: WallpaperSettings): Promise<InjectedWallpaperState> {
-    let activeWallpaper: InjectedWallpaperState['wallpaper'] = null;
-
-    if (settings.enabled && settings.activeWallpaperId) {
-      const found = await wallpapers.findWallpaperById(settings.activeWallpaperId);
-      if (found) {
-        activeWallpaper = {
-          id: found.id,
-          mediaType: found.mediaType,
-          entryUrl: `${serverBaseUrl}/media/${encodeURIComponent(found.id)}/entry`,
-        };
-      }
-    }
-
-    return {
-      enabled: settings.enabled,
-      darkness: settings.darkness,
-      panelOverlay: settings.panelOverlay,
-      blurPx: settings.blurPx,
-      muted: settings.muted,
-      volume: settings.volume,
-      wallpaper: activeWallpaper,
-    };
-  }
-
-  function getCdpStatus(): CdpWatcherStatus {
-    if (!cdpWatcher) {
-      return {
-        state: 'waiting',
-        cdpPort: initialSettings.cdpPort,
-        connectedWindowCount: 0,
-        lastError: null,
-      };
-    }
-
-    return cdpWatcher.getStatus();
-  }
-
-  // Start HTTP before CDP so injected windows can immediately fetch media from serverBaseUrl.
-  const server = await startWallpaperServer({
+  // Start HTTP before CDP scanning so injected windows can immediately fetch media from serverBaseUrl.
+  const server = await startServerWithPortFallback({
     port,
     wallpapers,
     settingsStore,
-    getCdpStatus,
+    getCdpStatus: () => cdpInjector.getCdpStatus(),
     syncToWindows: async (settings) => {
-      if (!cdpWatcher) {
-        return;
-      }
-
-      const nextState = await buildInjectedState(settings);
-      await cdpWatcher.pushState(nextState);
+      const nextState = await buildInjectedWallpaperState({
+        settings,
+        findWallpaperById: wallpapers.findWallpaperById,
+        serverBaseUrl,
+      });
+      await cdpInjector.updateWallpaperOnWindows(nextState);
     },
     updateCdpPort: async (nextPort) => {
-      if (!cdpWatcher) {
-        return;
-      }
-
-      await cdpWatcher.updatePort(nextPort);
+      await cdpInjector.switchCdpPort(nextPort);
     },
     uiDistDir,
   });
 
   serverBaseUrl = server.baseUrl;
 
-  const initialState = await buildInjectedState(initialSettings);
-  cdpWatcher = createCdpWatcher({
-    cdpPort: initialSettings.cdpPort,
-    injectorBundleCode,
-    initialState,
+  const initialState = await buildInjectedWallpaperState({
+    settings: initialSettings,
+    findWallpaperById: wallpapers.findWallpaperById,
+    serverBaseUrl,
   });
-  cdpWatcher.start();
+  await cdpInjector.updateWallpaperOnWindows(initialState);
+  cdpInjector.startWindowScanLoop();
 
   let stopPromise: Promise<void> | null = null;
 
   function stop(): Promise<void> {
     if (!stopPromise) {
       stopPromise = (async () => {
-        if (cdpWatcher) {
-          await cdpWatcher.stop();
-        }
+        await cdpInjector.stopAndRemoveWallpapers();
         await server.close();
       })();
     }
@@ -183,7 +197,7 @@ export async function startSidecar(options: StartSidecarOptions = {}): Promise<S
 
   return {
     server,
-    cdpWatcher,
+    cdpInjector,
     stop,
   };
 }
@@ -201,7 +215,7 @@ if (isDirectExecution()) {
   startSidecar()
     .then((runtime) => {
       console.log(
-        `[agy-wallpaper] Sidecar listening on ${runtime.server.baseUrl} (CDP port ${runtime.cdpWatcher.getStatus().cdpPort})`,
+        `[agy-wallpaper] Sidecar listening on ${runtime.server.baseUrl} (CDP port ${runtime.cdpInjector.getCdpStatus().cdpPort})`,
       );
 
       let exiting = false;
@@ -225,6 +239,12 @@ if (isDirectExecution()) {
       process.once('SIGTERM', handleSignal);
     })
     .catch((error) => {
+      if (error instanceof SidecarAlreadyRunningError) {
+        // Exit 0 so Antigravity's on-failure restart policy does not spin-loop when a sidecar is already running.
+        console.log(`[agy-wallpaper] ${error.message} Exiting.`);
+        process.exit(0);
+      }
+
       console.error('[agy-wallpaper] Failed to start sidecar:', error);
       process.exit(1);
     });

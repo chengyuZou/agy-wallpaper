@@ -14,6 +14,7 @@ export {
 
 export {
   createSettingsStore,
+  resolveSettingsFilePath,
 } from './store.js';
 export type {
   SettingsStore,

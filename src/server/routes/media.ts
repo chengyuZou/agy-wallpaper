@@ -27,12 +27,12 @@ async function serveWallpaperAsset(
     throw new HTTPException(404, { message: `Wallpaper not found: ${wallpaperId}` });
   }
 
-  const resolved = resolveWallpaperAsset(wallpaper, assetRequest);
-  if (!resolved) {
+  const resolvedFilePath = resolveWallpaperAsset(wallpaper, assetRequest);
+  if (!resolvedFilePath) {
     throw new HTTPException(404, { message: 'Requested wallpaper asset is unavailable.' });
   }
 
-  const fileResponse = await createDiskFileResponse(request, resolved.filePath);
+  const fileResponse = await createDiskFileResponse(request, resolvedFilePath);
   if (!fileResponse) {
     throw new HTTPException(404, { message: 'Wallpaper asset file not found on disk.' });
   }

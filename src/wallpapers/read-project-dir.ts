@@ -1,8 +1,10 @@
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
+import { getErrorCode, resolveSafeChildPath } from '../platform/fs-helpers.js';
 import type { WallpaperItem, WallpaperMediaType, WallpaperSource } from './types.js';
 
 export const PROJECT_JSON_FILE_NAME = 'project.json';
+export const DEFAULT_SCAN_CONCURRENCY = 8;
 
 export interface ReadProjectDirOptions {
   readonly source: WallpaperSource;
@@ -18,13 +20,42 @@ interface RawProjectJson {
   readonly preview?: unknown;
 }
 
-function getErrorCode(error: unknown): string | undefined {
-  if (error && typeof error === 'object' && 'code' in error) {
-    const code = (error as { code?: unknown }).code;
-    return typeof code === 'string' ? code : undefined;
+interface ValidatedProjectDir {
+  readonly mediaType: WallpaperMediaType;
+  readonly title: string | null;
+  readonly entryPath: string;
+  readonly rawPreview: unknown;
+}
+
+// Runs async work over items with a fixed worker cap while preserving input order.
+export async function mapWithConcurrency<TInput, TResult>(
+  items: readonly TInput[],
+  concurrency: number,
+  mapper: (item: TInput) => Promise<TResult>,
+): Promise<TResult[]> {
+  if (items.length === 0) {
+    return [];
   }
 
-  return undefined;
+  const results = new Array<TResult>(items.length);
+  let nextIndex = 0;
+  const workerCount = Math.min(Math.max(1, concurrency), items.length);
+
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (true) {
+        const currentIndex = nextIndex;
+        nextIndex += 1;
+        if (currentIndex >= items.length) {
+          return;
+        }
+
+        results[currentIndex] = await mapper(items[currentIndex]!);
+      }
+    }),
+  );
+
+  return results;
 }
 
 async function isExistingFile(filePath: string): Promise<boolean> {
@@ -39,28 +70,6 @@ async function isExistingFile(filePath: string): Promise<boolean> {
 
     return false;
   }
-}
-
-// Rejects relative paths that escape the wallpaper folder (for example, "../secret").
-function resolveSafeChildPath(parentDir: string, relativePath: string): string | null {
-  const cleaned = relativePath.trim();
-  if (!cleaned || path.isAbsolute(cleaned)) {
-    return null;
-  }
-
-  const resolvedParent = path.resolve(parentDir);
-  const resolvedChild = path.resolve(resolvedParent, cleaned);
-  const relativeFromParent = path.relative(resolvedParent, resolvedChild);
-
-  if (
-    !relativeFromParent ||
-    relativeFromParent.startsWith('..') ||
-    path.isAbsolute(relativeFromParent)
-  ) {
-    return null;
-  }
-
-  return resolvedChild;
 }
 
 async function resolveOptionalPreviewPath(
@@ -86,11 +95,10 @@ async function resolveOptionalPreviewPath(
   return previewPath;
 }
 
-// Reads a Wallpaper Engine style project.json folder shared by both Steam Workshop and local wallpapers.
-export async function readProjectDir(
-  options: ReadProjectDirOptions,
-): Promise<WallpaperItem | null> {
-  const { source, itemId, itemDir, allowedTypes } = options;
+async function parseAndValidateProjectDir(
+  itemDir: string,
+  allowedTypes: ReadonlySet<WallpaperMediaType>,
+): Promise<ValidatedProjectDir | null> {
   const projectJsonPath = path.join(itemDir, PROJECT_JSON_FILE_NAME);
 
   let rawText: string;
@@ -159,36 +167,61 @@ export async function readProjectDir(
   const title =
     typeof rawProject.title === 'string' && rawProject.title.trim().length > 0
       ? rawProject.title.trim()
-      : itemId;
+      : null;
 
+  return {
+    mediaType: normalizedType,
+    title,
+    entryPath,
+    rawPreview: rawProject.preview,
+  };
+}
+
+// Validates that a folder contains a supported project.json and an existing entry file inside itemDir.
+export async function validateProjectDir(
+  itemDir: string,
+  allowedTypes: ReadonlySet<WallpaperMediaType>,
+): Promise<boolean> {
+  return (await parseAndValidateProjectDir(itemDir, allowedTypes)) !== null;
+}
+
+// Reads a Wallpaper Engine style project.json folder shared by both Steam Workshop and local wallpapers.
+export async function readProjectDir(
+  options: ReadProjectDirOptions,
+): Promise<WallpaperItem | null> {
+  const { source, itemId, itemDir, allowedTypes } = options;
+  const validated = await parseAndValidateProjectDir(itemDir, allowedTypes);
+  if (!validated) {
+    return null;
+  }
+
+  const title = validated.title ?? itemId;
   const id = `${source}:${itemId}`;
 
-  if (normalizedType === 'image') {
+  if (validated.mediaType === 'image') {
     return {
       id,
       source,
       mediaType: 'image',
       title,
-      fileName: path.basename(entryPath),
-      filePath: entryPath,
+      filePath: validated.entryPath,
     };
   }
 
-  const previewImagePath = await resolveOptionalPreviewPath(itemDir, rawProject.preview);
+  const previewImagePath = await resolveOptionalPreviewPath(itemDir, validated.rawPreview);
 
-  if (normalizedType === 'video') {
+  if (validated.mediaType === 'video') {
     return {
       id,
       source,
       mediaType: 'video',
       title,
-      fileName: path.basename(entryPath),
-      filePath: entryPath,
+      filePath: validated.entryPath,
       previewImagePath,
     };
   }
 
-  const entryHtmlFile = path.relative(itemDir, entryPath).replace(/\\/g, '/');
+  const entryHtmlFile = path.relative(itemDir, validated.entryPath).replace(/\\/g, '/');
 
   return {
     id,

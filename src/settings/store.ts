@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile, rm } from 'node:fs/promises';
 import path from 'node:path';
+import { getErrorCode } from '../platform/fs-helpers.js';
 import { mergeWallpaperSettings } from './sanitize.js';
 import { DEFAULT_WALLPAPER_SETTINGS } from './types.js';
 import type { WallpaperSettings } from './types.js';
@@ -32,13 +33,8 @@ export interface SettingsStore {
   reset(): Promise<WallpaperSettings>;
 }
 
-function getErrorCode(error: unknown): string | undefined {
-  if (error && typeof error === 'object' && 'code' in error) {
-    const code = (error as { code?: unknown }).code;
-    return typeof code === 'string' ? code : undefined;
-  }
-
-  return undefined;
+export function resolveSettingsFilePath(dataDir: string): string {
+  return path.join(dataDir, 'settings.json');
 }
 
 export function createSettingsStore(settingsFilePath: string): SettingsStore {
@@ -72,7 +68,11 @@ export function createSettingsStore(settingsFilePath: string): SettingsStore {
           return;
         } catch (error) {
           const code = getErrorCode(error);
-          if (code && TRANSIENT_LOCK_ERROR_CODES.has(code) && attempt < RENAME_MAX_RETRIES) {
+          if (
+            typeof code === 'string' &&
+            TRANSIENT_LOCK_ERROR_CODES.has(code) &&
+            attempt < RENAME_MAX_RETRIES
+          ) {
             await delay(RENAME_RETRY_DELAY_MS);
             continue;
           }

@@ -1,13 +1,14 @@
-import { createWriteStream } from 'node:fs';
-import { mkdtemp, rm, stat } from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 import type { ReadableStream as NodeWebReadableStream } from 'node:stream/web';
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { validator } from 'hono/validator';
+import { buildMediaEntryPath, buildMediaPreviewPath } from '../../media/index.js';
+import {
+  WallpaperNotFoundError,
+  detectLocalFileMediaType,
+} from '../../wallpapers/index.js';
 import type { WallpaperItem } from '../../wallpapers/index.js';
 import type { RouteContext } from './index.js';
 
@@ -20,7 +21,6 @@ export type PublicWallpaperItem = Pick<
 };
 
 export function toPublicWallpaper(item: WallpaperItem): PublicWallpaperItem {
-  const encodedId = encodeURIComponent(item.id);
   const hasPreview = item.mediaType === 'image' ? true : item.previewImagePath !== null;
 
   return {
@@ -28,8 +28,8 @@ export function toPublicWallpaper(item: WallpaperItem): PublicWallpaperItem {
     source: item.source,
     mediaType: item.mediaType,
     title: item.title,
-    entryUrl: `/media/${encodedId}/entry`,
-    previewUrl: hasPreview ? `/media/${encodedId}/preview` : null,
+    entryUrl: buildMediaEntryPath(item.id),
+    previewUrl: hasPreview ? buildMediaPreviewPath(item.id) : null,
   };
 }
 
@@ -120,24 +120,21 @@ export function createWallpaperRoutes(context: RouteContext) {
 
       // Raw binary upload from browser <input type="file"> using X-Filename header.
       const fileName = parseUploadFileName(c.req.header('x-filename'));
+      // Reject unsupported extensions before reading the request stream or creating disk folders.
+      if (!detectLocalFileMediaType(fileName)) {
+        throw new HTTPException(400, {
+          message: `Unsupported wallpaper file type: ${path.extname(fileName)}`,
+        });
+      }
+
       const bodyStream = c.req.raw.body;
       if (!bodyStream) {
         throw new HTTPException(400, { message: 'Uploaded wallpaper file is empty.' });
       }
 
-      const tempDir = await mkdtemp(path.join(os.tmpdir(), 'agy-wallpaper-upload-'));
-      const tempFilePath = path.join(tempDir, fileName);
-
       try {
         const nodeStream = Readable.fromWeb(bodyStream as unknown as NodeWebReadableStream);
-        await pipeline(nodeStream, createWriteStream(tempFilePath));
-
-        const info = await stat(tempFilePath);
-        if (info.size === 0) {
-          throw new HTTPException(400, { message: 'Uploaded wallpaper file is empty.' });
-        }
-
-        const imported = await context.wallpapers.importLocalWallpaper(tempFilePath);
+        const imported = await context.wallpapers.importLocalWallpaperStream(fileName, nodeStream);
         return c.json({ wallpaper: toPublicWallpaper(imported) }, 201);
       } catch (error) {
         if (error instanceof HTTPException) {
@@ -146,8 +143,6 @@ export function createWallpaperRoutes(context: RouteContext) {
 
         const message = error instanceof Error ? error.message : String(error);
         throw new HTTPException(400, { message });
-      } finally {
-        await rm(tempDir, { recursive: true, force: true }).catch(() => {});
       }
     })
     .patch('/:id', renameWallpaperValidator, async (c) => {
@@ -165,7 +160,7 @@ export function createWallpaperRoutes(context: RouteContext) {
         return c.json({ wallpaper: toPublicWallpaper(updated) }, 200);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        if (message.includes('not found')) {
+        if (error instanceof WallpaperNotFoundError) {
           throw new HTTPException(404, { message });
         }
 
@@ -181,16 +176,21 @@ export function createWallpaperRoutes(context: RouteContext) {
         });
       }
 
-      const deleted = await context.wallpapers.deleteLocalWallpaper(wallpaperId);
-      if (!deleted) {
+      const existing = await context.wallpapers.findWallpaperById(wallpaperId);
+      if (!existing) {
         throw new HTTPException(404, { message: `Wallpaper not found: ${wallpaperId}` });
       }
 
-      // Clear activeWallpaperId if the user deleted the wallpaper currently playing.
+      // Stop playback in Antigravity windows before deleting files on disk so active media streams close first.
       const currentSettings = await context.settingsStore.load();
       if (currentSettings.activeWallpaperId === wallpaperId) {
         const cleared = await context.settingsStore.update({ activeWallpaperId: null });
         await context.syncToWindows(cleared);
+      }
+
+      const deleted = await context.wallpapers.deleteLocalWallpaper(wallpaperId);
+      if (!deleted) {
+        throw new HTTPException(404, { message: `Wallpaper not found: ${wallpaperId}` });
       }
 
       return c.json({ deletedId: wallpaperId }, 200);

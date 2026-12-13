@@ -49,6 +49,8 @@ export async function startWallpaperServer(
 
         resolve();
       });
+      // Tear down any lingering keep-alive or active video streaming sockets so shutdown never stalls.
+      server.closeAllConnections();
     });
   }
 

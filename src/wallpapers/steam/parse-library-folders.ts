@@ -1,18 +1,10 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { getErrorCode } from '../../platform/fs-helpers.js';
 
 export interface ParseSteamLibraryFoldersOptions {
   // Pass true on Windows so "C:\\Steam" and "c:/steam" deduplicate to one entry.
   readonly caseInsensitive?: boolean;
-}
-
-function getErrorCode(error: unknown): string | undefined {
-  if (error && typeof error === 'object' && 'code' in error) {
-    const code = (error as { code?: unknown }).code;
-    return typeof code === 'string' ? code : undefined;
-  }
-
-  return undefined;
 }
 
 function unescapeVdfPath(rawPath: string): string {

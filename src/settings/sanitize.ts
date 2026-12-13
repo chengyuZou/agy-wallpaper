@@ -4,12 +4,22 @@ import {
 } from './types.js';
 import type { WallpaperSettings, WallpaperSettingsPatch } from './types.js';
 
-function clampNumber(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
+interface NumericLimit {
+  readonly min: number;
+  readonly max: number;
 }
 
-function isFiniteNumber(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value);
+function readClampedNumber(
+  input: Record<string, unknown>,
+  key: string,
+  limits: NumericLimit,
+): number | undefined {
+  const value = input[key];
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return undefined;
+  }
+
+  return Math.min(limits.max, Math.max(limits.min, value));
 }
 
 // Extracts only valid setting fields from untrusted JSON or API input and clamps numeric bounds.
@@ -35,40 +45,32 @@ export function sanitizeSettingsPatch(raw: unknown): WallpaperSettingsPatch {
     }
   }
 
-  if (isFiniteNumber(input['darkness'])) {
-    patch.darkness = clampNumber(
-      input['darkness'],
-      WALLPAPER_SETTINGS_LIMITS.darkness.min,
-      WALLPAPER_SETTINGS_LIMITS.darkness.max,
-    );
+  const darkness = readClampedNumber(input, 'darkness', WALLPAPER_SETTINGS_LIMITS.darkness);
+  if (darkness !== undefined) {
+    patch.darkness = darkness;
   }
 
-  if (isFiniteNumber(input['panelOverlay'])) {
-    patch.panelOverlay = clampNumber(
-      input['panelOverlay'],
-      WALLPAPER_SETTINGS_LIMITS.panelOverlay.min,
-      WALLPAPER_SETTINGS_LIMITS.panelOverlay.max,
-    );
+  const panelOverlay = readClampedNumber(
+    input,
+    'panelOverlay',
+    WALLPAPER_SETTINGS_LIMITS.panelOverlay,
+  );
+  if (panelOverlay !== undefined) {
+    patch.panelOverlay = panelOverlay;
   }
 
-  if (isFiniteNumber(input['blurPx'])) {
-    patch.blurPx = clampNumber(
-      input['blurPx'],
-      WALLPAPER_SETTINGS_LIMITS.blurPx.min,
-      WALLPAPER_SETTINGS_LIMITS.blurPx.max,
-    );
+  const blurPx = readClampedNumber(input, 'blurPx', WALLPAPER_SETTINGS_LIMITS.blurPx);
+  if (blurPx !== undefined) {
+    patch.blurPx = blurPx;
   }
 
   if (typeof input['muted'] === 'boolean') {
     patch.muted = input['muted'];
   }
 
-  if (isFiniteNumber(input['volume'])) {
-    patch.volume = clampNumber(
-      input['volume'],
-      WALLPAPER_SETTINGS_LIMITS.volume.min,
-      WALLPAPER_SETTINGS_LIMITS.volume.max,
-    );
+  const volume = readClampedNumber(input, 'volume', WALLPAPER_SETTINGS_LIMITS.volume);
+  if (volume !== undefined) {
+    patch.volume = volume;
   }
 
   const rawPort = input['cdpPort'];

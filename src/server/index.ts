@@ -6,6 +6,11 @@ export {
 export { createDiskFileResponse } from './http/send-file.js';
 export type { SendFileOptions } from './http/send-file.js';
 
+export {
+  SIDECAR_IDENTITY_HEADER,
+  SIDECAR_IDENTITY_VALUE,
+} from './routes/system/status.js';
+
 export { toPublicWallpaper } from './routes/wallpapers.js';
 export type { PublicWallpaperItem } from './routes/wallpapers.js';
 

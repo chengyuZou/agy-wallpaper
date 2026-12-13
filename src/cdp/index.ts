@@ -1,3 +1,9 @@
+export type {
+  CdpConnectionState,
+  CdpStatus,
+  InjectedWallpaperState,
+} from './types.js';
+
 export {
   connectCdpSession,
   ensureLoopbackBypassProxy,
@@ -17,13 +23,16 @@ export type {
 } from './discover-targets.js';
 
 export {
-  buildInjectionScript,
-  createCdpWatcher,
-} from './watcher.js';
+  DESTROY_WALLPAPER_EXPRESSION,
+  DISABLED_WALLPAPER_STATE,
+  buildBootstrapScript,
+  buildInjectedWallpaperState,
+  buildUpdateWallpaperExpression,
+} from './injection-scripts.js';
+export type { BuildInjectedWallpaperStateOptions } from './injection-scripts.js';
+
+export { createCdpWindowInjector } from './window-injector.js';
 export type {
-  CdpConnectionState,
-  CdpWatcher,
-  CdpWatcherOptions,
-  CdpWatcherStatus,
-  InjectedWallpaperState,
-} from './watcher.js';
+  CdpWindowInjector,
+  CdpWindowInjectorOptions,
+} from './window-injector.js';

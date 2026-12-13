@@ -11,13 +11,11 @@ interface WallpaperBase {
 
 export interface ImageWallpaper extends WallpaperBase {
   readonly mediaType: 'image';
-  readonly fileName: string;
   readonly filePath: string;
 }
 
 export interface VideoWallpaper extends WallpaperBase {
   readonly mediaType: 'video';
-  readonly fileName: string;
   readonly filePath: string;
   // Steam video wallpapers usually ship a preview image; imported local videos have null.
   readonly previewImagePath: string | null;
@@ -28,6 +26,7 @@ export interface WebWallpaper extends WallpaperBase {
   readonly mediaType: 'web';
   // Directory containing the entry HTML and its sibling CSS/JS/image assets.
   readonly rootDir: string;
+  // Forward-slash path to the entry HTML file, relative to rootDir.
   readonly entryHtmlFile: string;
   readonly previewImagePath: string | null;
 }

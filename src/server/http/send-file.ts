@@ -6,7 +6,8 @@ export interface SendFileOptions {
   readonly cacheControl?: string;
 }
 
-const DEFAULT_CACHE_CONTROL = 'private, max-age=86400';
+// Always revalidate with ETag so updated Steam Workshop assets are picked up without waiting 24h.
+const DEFAULT_CACHE_CONTROL = 'no-cache';
 
 // Builds a Web Response for a disk file with ETag/304 negotiation and 206 Range slicing.
 export async function createDiskFileResponse(

@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { createWriteStream } from 'node:fs';
 import {
   copyFile,
   cp,
@@ -8,13 +9,26 @@ import {
   rename,
   rm,
   stat,
-  unlink,
   writeFile,
 } from 'node:fs/promises';
 import path from 'node:path';
-import { PROJECT_JSON_FILE_NAME, readProjectDir } from '../read-project-dir.js';
+import type { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { getErrorCode, isPathInsideOrEqual } from '../../platform/fs-helpers.js';
+import {
+  PROJECT_JSON_FILE_NAME,
+  readProjectDir,
+  validateProjectDir,
+} from '../read-project-dir.js';
 import type { ImageWallpaper, VideoWallpaper, WallpaperItem } from '../types.js';
 import { LOCAL_ALLOWED_MEDIA_TYPES, detectLocalFileMediaType } from './scan-local.js';
+
+export class WallpaperNotFoundError extends Error {
+  constructor(wallpaperId: string) {
+    super(`Local wallpaper project not found: ${wallpaperId}`);
+    this.name = 'WallpaperNotFoundError';
+  }
+}
 
 export type ImportedLocalWallpaper = ImageWallpaper | VideoWallpaper;
 
@@ -26,15 +40,6 @@ export interface BatchImportFailure {
 export interface BatchImportResult {
   readonly imported: WallpaperItem[];
   readonly failed: BatchImportFailure[];
-}
-
-function getErrorCode(error: unknown): string | undefined {
-  if (error && typeof error === 'object' && 'code' in error) {
-    const code = (error as { code?: unknown }).code;
-    return typeof code === 'string' ? code : undefined;
-  }
-
-  return undefined;
 }
 
 function getErrorMessage(error: unknown): string {
@@ -74,11 +79,6 @@ async function isExistingFile(filePath: string): Promise<boolean> {
   }
 }
 
-function isSameOrParentPath(ancestorPath: string, descendantPath: string): boolean {
-  const relative = path.relative(path.resolve(ancestorPath), path.resolve(descendantPath));
-  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
-}
-
 async function writeProjectJsonAtomically(
   projectJsonPath: string,
   payload: Record<string, unknown>,
@@ -97,7 +97,7 @@ export async function importLocalWallpaper(
   const resolvedLocalDir = path.resolve(localDir);
   const resolvedSourcePath = path.resolve(sourceFilePath);
 
-  if (isSameOrParentPath(resolvedLocalDir, resolvedSourcePath)) {
+  if (isPathInsideOrEqual(resolvedLocalDir, resolvedSourcePath)) {
     throw new Error('Cannot import a file that is already inside the local wallpaper directory.');
   }
 
@@ -151,6 +151,68 @@ export async function importLocalWallpaper(
   return created;
 }
 
+// Streams an uploaded file directly into its final local wallpaper folder (single write, no temp copy).
+export async function importLocalWallpaperStream(
+  localDir: string,
+  fileName: string,
+  sourceStream: Readable,
+  title?: string,
+): Promise<ImportedLocalWallpaper> {
+  const baseName = path.basename(fileName);
+  if (!baseName || baseName === '.' || baseName === '..') {
+    throw new Error(`Invalid wallpaper filename: ${fileName}`);
+  }
+
+  const mediaType = detectLocalFileMediaType(baseName);
+  if (!mediaType) {
+    throw new Error(`Unsupported wallpaper file type: ${path.extname(baseName)}`);
+  }
+
+  const normalizedTitle =
+    title && title.trim().length > 0 ? title.trim() : path.parse(baseName).name;
+
+  const localId = randomBytes(6).toString('hex');
+  const itemDir = path.join(path.resolve(localDir), localId);
+  const destinationFilePath = path.join(itemDir, baseName);
+  const projectJsonPath = path.join(itemDir, PROJECT_JSON_FILE_NAME);
+
+  await mkdir(itemDir, { recursive: true });
+
+  try {
+    await pipeline(sourceStream, createWriteStream(destinationFilePath));
+
+    const info = await stat(destinationFilePath);
+    if (info.size === 0) {
+      throw new Error('Uploaded wallpaper file is empty.');
+    }
+
+    const projectData: Record<string, unknown> = {
+      title: normalizedTitle,
+      type: mediaType,
+      file: baseName,
+    };
+
+    await writeProjectJsonAtomically(projectJsonPath, projectData);
+  } catch (error) {
+    await rm(itemDir, { recursive: true, force: true }).catch(() => {});
+    throw error;
+  }
+
+  const created = await readProjectDir({
+    source: 'local',
+    itemId: localId,
+    itemDir,
+    allowedTypes: LOCAL_ALLOWED_MEDIA_TYPES,
+  });
+
+  if (!created || created.mediaType === 'web') {
+    await rm(itemDir, { recursive: true, force: true }).catch(() => {});
+    throw new Error(`Failed to read back imported wallpaper in "${itemDir}".`);
+  }
+
+  return created;
+}
+
 // Imports either a single project.json wallpaper folder (copied intact) or top-level media files from a plain folder.
 export async function importLocalWallpaperFolder(
   localDir: string,
@@ -160,8 +222,8 @@ export async function importLocalWallpaperFolder(
   const resolvedSourceDir = path.resolve(sourceDirPath);
 
   if (
-    isSameOrParentPath(resolvedSourceDir, resolvedLocalDir) ||
-    isSameOrParentPath(resolvedLocalDir, resolvedSourceDir)
+    isPathInsideOrEqual(resolvedSourceDir, resolvedLocalDir) ||
+    isPathInsideOrEqual(resolvedLocalDir, resolvedSourceDir)
   ) {
     return {
       imported: [],
@@ -194,14 +256,9 @@ export async function importLocalWallpaperFolder(
 
   const sourceProjectJsonPath = path.join(resolvedSourceDir, PROJECT_JSON_FILE_NAME);
   if (await isExistingFile(sourceProjectJsonPath)) {
-    const validated = await readProjectDir({
-      source: 'local',
-      itemId: 'validate',
-      itemDir: resolvedSourceDir,
-      allowedTypes: LOCAL_ALLOWED_MEDIA_TYPES,
-    });
+    const isValidProject = await validateProjectDir(resolvedSourceDir, LOCAL_ALLOWED_MEDIA_TYPES);
 
-    if (!validated) {
+    if (!isValidProject) {
       return {
         imported: [],
         failed: [
@@ -377,7 +434,7 @@ export async function renameLocalWallpaper(
   } catch (error) {
     const code = getErrorCode(error);
     if (code === 'ENOENT' || code === 'ENOTDIR') {
-      throw new Error(`Local wallpaper project not found: ${id}`);
+      throw new WallpaperNotFoundError(id);
     }
 
     console.warn(`[agy-wallpaper] Failed to read "${projectJsonPath}" before rename:`, error);
@@ -426,13 +483,12 @@ export async function deleteLocalWallpaper(localDir: string, id: string): Promis
     throw error;
   }
 
-  try {
-    if (targetStat.isDirectory()) {
-      await rm(targetPath, { recursive: true, force: false });
-    } else {
-      await unlink(targetPath);
-    }
+  if (!targetStat.isDirectory()) {
+    return false;
+  }
 
+  try {
+    await rm(targetPath, { recursive: true, force: false });
     return true;
   } catch (error) {
     console.warn(`[agy-wallpaper] Failed to delete local wallpaper "${targetPath}":`, error);

@@ -3,12 +3,15 @@ export interface WallpaperSettings {
   readonly activeWallpaperId: string | null;
   // Full-screen darkening veil opacity over the wallpaper (0 to 1).
   readonly darkness: number;
-  // Translucent backdrop opacity behind text-heavy reading panels (0 to 0.85).
+  // Translucent panel backdrop opacity applied across Antigravity UI surfaces (0 to 0.85).
   readonly panelOverlay: number;
-  // Optional CSS backdrop blur radius in pixels (0 disables blur).
+  // CSS filter blur radius in pixels applied directly to the wallpaper layer (0 disables blur).
   readonly blurPx: number;
+  // Whether video wallpaper audio playback is muted.
   readonly muted: boolean;
+  // Video wallpaper playback volume (0 to 1); ignored while muted is true.
   readonly volume: number;
+  // Local Chromium remote debugging port used to connect to Antigravity windows (1024 to 65535).
   readonly cdpPort: number;
 }
 
