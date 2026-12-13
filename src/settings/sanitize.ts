@@ -1,8 +1,8 @@
 import {
-  DEFAULT_WALLPAPER_SETTINGS,
-  WALLPAPER_SETTINGS_LIMITS,
+  DEFAULT_GLOBAL_SETTINGS,
+  GLOBAL_SETTINGS_LIMITS,
 } from './types.js';
-import type { WallpaperSettings, WallpaperSettingsPatch } from './types.js';
+import type { GlobalSettings, GlobalSettingsPatch } from './types.js';
 
 interface NumericLimit {
   readonly min: number;
@@ -22,14 +22,14 @@ function readClampedNumber(
   return Math.min(limits.max, Math.max(limits.min, value));
 }
 
-// Extracts only valid setting fields from untrusted JSON or API input and clamps numeric bounds.
-export function sanitizeSettingsPatch(raw: unknown): WallpaperSettingsPatch {
+// Extracts only valid global setting fields from untrusted JSON or API input and clamps numeric bounds.
+export function sanitizeGlobalSettingsPatch(raw: unknown): GlobalSettingsPatch {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return {};
   }
 
   const input = raw as Record<string, unknown>;
-  const patch: { -readonly [K in keyof WallpaperSettings]?: WallpaperSettings[K] } = {};
+  const patch: { -readonly [K in keyof GlobalSettings]?: GlobalSettings[K] } = {};
 
   if (typeof input['enabled'] === 'boolean') {
     patch.enabled = input['enabled'];
@@ -45,40 +45,21 @@ export function sanitizeSettingsPatch(raw: unknown): WallpaperSettingsPatch {
     }
   }
 
-  const darkness = readClampedNumber(input, 'darkness', WALLPAPER_SETTINGS_LIMITS.darkness);
-  if (darkness !== undefined) {
-    patch.darkness = darkness;
-  }
-
   const panelOverlay = readClampedNumber(
     input,
     'panelOverlay',
-    WALLPAPER_SETTINGS_LIMITS.panelOverlay,
+    GLOBAL_SETTINGS_LIMITS.panelOverlay,
   );
   if (panelOverlay !== undefined) {
     patch.panelOverlay = panelOverlay;
-  }
-
-  const blurPx = readClampedNumber(input, 'blurPx', WALLPAPER_SETTINGS_LIMITS.blurPx);
-  if (blurPx !== undefined) {
-    patch.blurPx = blurPx;
-  }
-
-  if (typeof input['muted'] === 'boolean') {
-    patch.muted = input['muted'];
-  }
-
-  const volume = readClampedNumber(input, 'volume', WALLPAPER_SETTINGS_LIMITS.volume);
-  if (volume !== undefined) {
-    patch.volume = volume;
   }
 
   const rawPort = input['cdpPort'];
   if (
     typeof rawPort === 'number' &&
     Number.isInteger(rawPort) &&
-    rawPort >= WALLPAPER_SETTINGS_LIMITS.cdpPort.min &&
-    rawPort <= WALLPAPER_SETTINGS_LIMITS.cdpPort.max
+    rawPort >= GLOBAL_SETTINGS_LIMITS.cdpPort.min &&
+    rawPort <= GLOBAL_SETTINGS_LIMITS.cdpPort.max
   ) {
     patch.cdpPort = rawPort;
   }
@@ -86,11 +67,11 @@ export function sanitizeSettingsPatch(raw: unknown): WallpaperSettingsPatch {
   return patch;
 }
 
-export function mergeWallpaperSettings(
+export function mergeGlobalSettings(
   rawPatch: unknown,
-  base: WallpaperSettings = DEFAULT_WALLPAPER_SETTINGS,
-): WallpaperSettings {
-  const sanitizedPatch = sanitizeSettingsPatch(rawPatch);
+  base: GlobalSettings = DEFAULT_GLOBAL_SETTINGS,
+): GlobalSettings {
+  const sanitizedPatch = sanitizeGlobalSettingsPatch(rawPatch);
 
   return {
     ...base,

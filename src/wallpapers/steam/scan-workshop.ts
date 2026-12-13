@@ -6,15 +6,22 @@ import {
   mapWithConcurrency,
   readProjectDir,
 } from '../read-project-dir.js';
-import type { VideoWallpaper, WallpaperItem, WallpaperMediaType, WebWallpaper } from '../types.js';
+import type {
+  ScannedVideoWallpaper,
+  ScannedWallpaperItem,
+  ScannedWebWallpaper,
+  WallpaperMediaType,
+} from '../types.js';
 
 export const WALLPAPER_ENGINE_APP_ID = '431960';
 
-export type SteamWallpaperItem = VideoWallpaper | WebWallpaper;
+export type SteamWallpaperItem = ScannedVideoWallpaper | ScannedWebWallpaper;
 
 const STEAM_ALLOWED_MEDIA_TYPES: ReadonlySet<WallpaperMediaType> = new Set(['video', 'web']);
 
-function isSteamWallpaperItem(item: WallpaperItem | null): item is SteamWallpaperItem {
+function isSteamWallpaperItem(
+  item: ScannedWallpaperItem | null,
+): item is SteamWallpaperItem {
   return item !== null && item.mediaType !== 'image';
 }
 

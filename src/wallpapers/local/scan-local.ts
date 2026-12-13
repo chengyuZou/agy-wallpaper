@@ -6,7 +6,7 @@ import {
   mapWithConcurrency,
   readProjectDir,
 } from '../read-project-dir.js';
-import type { WallpaperItem, WallpaperMediaType } from '../types.js';
+import type { ScannedWallpaperItem, WallpaperMediaType } from '../types.js';
 import {
   LOCAL_IMAGE_EXTENSION_LIST,
   LOCAL_IMAGE_EXTENSIONS,
@@ -47,7 +47,7 @@ export function detectLocalFileMediaType(filePath: string): 'image' | 'video' | 
 }
 
 // Scans project.json subdirectories inside localDir.
-export async function scanLocalWallpapers(localDir: string): Promise<WallpaperItem[]> {
+export async function scanLocalWallpapers(localDir: string): Promise<ScannedWallpaperItem[]> {
   const resolvedLocalDir = path.resolve(localDir);
 
   let dirEntries;
@@ -75,7 +75,9 @@ export async function scanLocalWallpapers(localDir: string): Promise<WallpaperIt
       }),
   );
 
-  const wallpapers = scannedItems.filter((item): item is WallpaperItem => item !== null);
+  const wallpapers = scannedItems.filter(
+    (item): item is ScannedWallpaperItem => item !== null,
+  );
 
   wallpapers.sort((left, right) => {
     const titleOrder = left.title.localeCompare(right.title);

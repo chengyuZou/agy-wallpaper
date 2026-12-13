@@ -1,7 +1,7 @@
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { getErrorCode, resolveSafeChildPath } from '../platform/fs-helpers.js';
-import type { WallpaperItem, WallpaperMediaType, WallpaperSource } from './types.js';
+import type { ScannedWallpaperItem, WallpaperMediaType, WallpaperSource } from './types.js';
 
 export const PROJECT_JSON_FILE_NAME = 'project.json';
 export const DEFAULT_SCAN_CONCURRENCY = 8;
@@ -188,7 +188,7 @@ export async function validateProjectDir(
 // Reads a Wallpaper Engine style project.json folder shared by both Steam Workshop and local wallpapers.
 export async function readProjectDir(
   options: ReadProjectDirOptions,
-): Promise<WallpaperItem | null> {
+): Promise<ScannedWallpaperItem | null> {
   const { source, itemId, itemDir, allowedTypes } = options;
   const validated = await parseAndValidateProjectDir(itemDir, allowedTypes);
   if (!validated) {

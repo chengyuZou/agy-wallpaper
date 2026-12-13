@@ -9,8 +9,8 @@ export type WallpaperAssetRequest =
   // Relative JS/CSS/image asset loaded by a "web" wallpaper's iframe; rejected for image/video wallpapers.
   | { readonly kind: 'web-file'; readonly relativePath: string };
 
-// Builds the HTTP path for a wallpaper's playable entry asset, shared by API responses and CDP payloads.
-export function buildMediaEntryPath(wallpaperId: string): string {
+// Builds the HTTP path for a wallpaper's playable media asset, shared by API responses and CDP payloads.
+export function buildWallpaperMediaPath(wallpaperId: string): string {
   return `/media/${encodeURIComponent(wallpaperId)}/entry`;
 }
 

@@ -4,20 +4,21 @@ import type { ReadableStream as NodeWebReadableStream } from 'node:stream/web';
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { validator } from 'hono/validator';
-import { buildMediaEntryPath, buildMediaPreviewPath } from '../../media/index.js';
+import { buildMediaPreviewPath, buildWallpaperMediaPath } from '../../media/index.js';
 import {
   WallpaperNotFoundError,
   detectLocalFileMediaType,
+  mergeWallpaperItemSettings,
 } from '../../wallpapers/index.js';
-import type { WallpaperItem } from '../../wallpapers/index.js';
+import type { WallpaperItem, WallpaperItemSettingsPatch } from '../../wallpapers/index.js';
 import { UPLOAD_FILENAME_HEADER } from '../http/headers.js';
 import type { RouteContext } from './index.js';
 
 export type PublicWallpaperItem = Pick<
   WallpaperItem,
-  'id' | 'source' | 'mediaType' | 'title'
+  'id' | 'source' | 'mediaType' | 'title' | 'settings'
 > & {
-  readonly entryUrl: string;
+  readonly mediaUrl: string;
   readonly previewUrl: string | null;
 };
 
@@ -29,7 +30,8 @@ export function toPublicWallpaper(item: WallpaperItem): PublicWallpaperItem {
     source: item.source,
     mediaType: item.mediaType,
     title: item.title,
-    entryUrl: buildMediaEntryPath(item.id),
+    settings: item.settings,
+    mediaUrl: buildWallpaperMediaPath(item.id),
     previewUrl: hasPreview ? buildMediaPreviewPath(item.id) : null,
   };
 }
@@ -66,6 +68,21 @@ const renameWallpaperValidator = validator('json', (value: { readonly title: str
 
   return { title: rawTitle.trim() };
 });
+
+const itemSettingsPatchValidator = validator('json', (value: WallpaperItemSettingsPatch, c) => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return c.json({ error: 'Expected a JSON object.' }, 400);
+  }
+
+  return value;
+});
+
+const previewQueryValidator = validator(
+  'query',
+  (value: { readonly preview?: string }) => ({
+    preview: value.preview === 'true',
+  }),
+);
 
 const listWallpapersQueryValidator = validator(
   'query',
@@ -143,6 +160,68 @@ export function createWallpaperRoutes(context: RouteContext) {
         }
 
         const message = error instanceof Error ? error.message : String(error);
+        throw new HTTPException(400, { message });
+      }
+    })
+    // Updates per-wallpaper settings; with ?preview=true pushes live slider values without writing disk.
+    .patch('/:id/settings', previewQueryValidator, itemSettingsPatchValidator, async (c) => {
+      const wallpaperId = c.req.param('id');
+      const { preview } = c.req.valid('query');
+      const body = c.req.valid('json');
+
+      if (preview) {
+        const existing = await context.wallpapers.findWallpaperById(wallpaperId);
+        if (!existing) {
+          throw new HTTPException(404, { message: `Wallpaper not found: ${wallpaperId}` });
+        }
+
+        const previewSettings = mergeWallpaperItemSettings(body, existing.settings);
+        const currentGlobal = await context.settingsStore.load();
+        if (currentGlobal.activeWallpaperId === wallpaperId) {
+          await context.syncToWindows(currentGlobal, {
+            wallpaperId,
+            settings: previewSettings,
+          });
+        }
+
+        return c.json(
+          { wallpaper: toPublicWallpaper({ ...existing, settings: previewSettings }) },
+          200,
+        );
+      }
+
+      try {
+        const updated = await context.wallpapers.updateWallpaperSettings(wallpaperId, body);
+        const currentGlobal = await context.settingsStore.load();
+        if (currentGlobal.activeWallpaperId === wallpaperId) {
+          await context.syncToWindows(currentGlobal);
+        }
+        return c.json({ wallpaper: toPublicWallpaper(updated) }, 200);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (error instanceof WallpaperNotFoundError) {
+          throw new HTTPException(404, { message });
+        }
+
+        throw new HTTPException(400, { message });
+      }
+    })
+    .post('/:id/settings/reset', async (c) => {
+      const wallpaperId = c.req.param('id');
+
+      try {
+        const updated = await context.wallpapers.resetWallpaperSettings(wallpaperId);
+        const currentGlobal = await context.settingsStore.load();
+        if (currentGlobal.activeWallpaperId === wallpaperId) {
+          await context.syncToWindows(currentGlobal);
+        }
+        return c.json({ wallpaper: toPublicWallpaper(updated) }, 200);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (error instanceof WallpaperNotFoundError) {
+          throw new HTTPException(404, { message });
+        }
+
         throw new HTTPException(400, { message });
       }
     })

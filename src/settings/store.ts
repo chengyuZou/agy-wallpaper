@@ -1,36 +1,23 @@
-import { randomBytes } from 'node:crypto';
-import { mkdir, readFile, rename, writeFile, rm } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { getErrorCode } from '../platform/fs-helpers.js';
-import { mergeWallpaperSettings } from './sanitize.js';
-import { DEFAULT_WALLPAPER_SETTINGS } from './types.js';
-import type { WallpaperSettings } from './types.js';
+import { getErrorCode, writeJsonAtomically } from '../platform/fs-helpers.js';
+import { mergeGlobalSettings } from './sanitize.js';
+import { DEFAULT_GLOBAL_SETTINGS } from './types.js';
+import type { GlobalSettings } from './types.js';
 
-const RENAME_MAX_RETRIES = 2;
-const RENAME_RETRY_DELAY_MS = 100;
-const TRANSIENT_LOCK_ERROR_CODES = new Set(['EPERM', 'EACCES', 'EBUSY']);
-
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function isSettingsEqual(left: WallpaperSettings, right: WallpaperSettings): boolean {
+function isGlobalSettingsEqual(left: GlobalSettings, right: GlobalSettings): boolean {
   return (
     left.enabled === right.enabled &&
     left.activeWallpaperId === right.activeWallpaperId &&
-    left.darkness === right.darkness &&
     left.panelOverlay === right.panelOverlay &&
-    left.blurPx === right.blurPx &&
-    left.muted === right.muted &&
-    left.volume === right.volume &&
     left.cdpPort === right.cdpPort
   );
 }
 
 export interface SettingsStore {
-  load(): Promise<WallpaperSettings>;
-  update(rawPatch: unknown): Promise<WallpaperSettings>;
-  reset(): Promise<WallpaperSettings>;
+  load(): Promise<GlobalSettings>;
+  update(rawPatch: unknown): Promise<GlobalSettings>;
+  reset(): Promise<GlobalSettings>;
 }
 
 export function resolveSettingsFilePath(dataDir: string): string {
@@ -40,8 +27,8 @@ export function resolveSettingsFilePath(dataDir: string): string {
 export function createSettingsStore(settingsFilePath: string): SettingsStore {
   const resolvedFilePath = path.resolve(settingsFilePath);
 
-  let cachedSettings: WallpaperSettings | null = null;
-  let pendingLoadPromise: Promise<WallpaperSettings> | null = null;
+  let cachedSettings: GlobalSettings | null = null;
+  let pendingLoadPromise: Promise<GlobalSettings> | null = null;
 
   // Serialize read-modify-write disk updates so concurrent PATCH requests never clobber each other.
   let writeQueue: Promise<void> = Promise.resolve();
@@ -55,37 +42,7 @@ export function createSettingsStore(settingsFilePath: string): SettingsStore {
     return task;
   }
 
-  async function saveAtomically(settings: WallpaperSettings): Promise<void> {
-    await mkdir(path.dirname(resolvedFilePath), { recursive: true });
-    const tempPath = `${resolvedFilePath}.${randomBytes(4).toString('hex')}.tmp`;
-
-    try {
-      await writeFile(tempPath, `${JSON.stringify(settings, null, 2)}\n`, 'utf8');
-
-      for (let attempt = 0; attempt <= RENAME_MAX_RETRIES; attempt++) {
-        try {
-          await rename(tempPath, resolvedFilePath);
-          return;
-        } catch (error) {
-          const code = getErrorCode(error);
-          if (
-            typeof code === 'string' &&
-            TRANSIENT_LOCK_ERROR_CODES.has(code) &&
-            attempt < RENAME_MAX_RETRIES
-          ) {
-            await delay(RENAME_RETRY_DELAY_MS);
-            continue;
-          }
-          throw error;
-        }
-      }
-    } catch (error) {
-      await rm(tempPath, { force: true }).catch(() => {});
-      throw error;
-    }
-  }
-
-  async function readSettingsFromDisk(): Promise<WallpaperSettings> {
+  async function readSettingsFromDisk(): Promise<GlobalSettings> {
     let rawText: string;
     try {
       rawText = await readFile(resolvedFilePath, 'utf8');
@@ -95,22 +52,22 @@ export function createSettingsStore(settingsFilePath: string): SettingsStore {
         console.warn(`[agy-wallpaper] Failed to read settings "${resolvedFilePath}":`, error);
       }
 
-      return { ...DEFAULT_WALLPAPER_SETTINGS };
+      return { ...DEFAULT_GLOBAL_SETTINGS };
     }
 
     try {
       const parsed: unknown = JSON.parse(rawText);
-      return mergeWallpaperSettings(parsed, DEFAULT_WALLPAPER_SETTINGS);
+      return mergeGlobalSettings(parsed, DEFAULT_GLOBAL_SETTINGS);
     } catch (error) {
       console.warn(
         `[agy-wallpaper] Failed to parse settings "${resolvedFilePath}"; using defaults:`,
         error,
       );
-      return { ...DEFAULT_WALLPAPER_SETTINGS };
+      return { ...DEFAULT_GLOBAL_SETTINGS };
     }
   }
 
-  async function load(): Promise<WallpaperSettings> {
+  async function load(): Promise<GlobalSettings> {
     if (cachedSettings) {
       return { ...cachedSettings };
     }
@@ -132,22 +89,22 @@ export function createSettingsStore(settingsFilePath: string): SettingsStore {
     return { ...(await pendingLoadPromise) };
   }
 
-  function update(rawPatch: unknown): Promise<WallpaperSettings> {
+  function update(rawPatch: unknown): Promise<GlobalSettings> {
     return enqueueWrite(async () => {
       const current = await load();
-      const next = mergeWallpaperSettings(rawPatch, current);
-      if (!isSettingsEqual(current, next)) {
-        await saveAtomically(next);
+      const next = mergeGlobalSettings(rawPatch, current);
+      if (!isGlobalSettingsEqual(current, next)) {
+        await writeJsonAtomically(resolvedFilePath, next);
         cachedSettings = next;
       }
       return { ...next };
     });
   }
 
-  function reset(): Promise<WallpaperSettings> {
+  function reset(): Promise<GlobalSettings> {
     return enqueueWrite(async () => {
-      const defaults: WallpaperSettings = { ...DEFAULT_WALLPAPER_SETTINGS };
-      await saveAtomically(defaults);
+      const defaults: GlobalSettings = { ...DEFAULT_GLOBAL_SETTINGS };
+      await writeJsonAtomically(resolvedFilePath, defaults);
       cachedSettings = defaults;
       return { ...defaults };
     });

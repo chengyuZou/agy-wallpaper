@@ -1,40 +1,49 @@
-import { buildMediaEntryPath } from '../media/index.js';
-import { DEFAULT_WALLPAPER_SETTINGS } from '../settings/types.js';
-import type { WallpaperSettings } from '../settings/types.js';
-import type { WallpaperItem } from '../wallpapers/types.js';
-import type { InjectedWallpaperState } from './types.js';
+import { buildWallpaperMediaPath } from '../media/index.js';
+import { DEFAULT_GLOBAL_SETTINGS } from '../settings/types.js';
+import type { GlobalSettings } from '../settings/types.js';
+import type { WallpaperItem, WallpaperItemSettings } from '../wallpapers/index.js';
+import type { InjectedActiveWallpaper, InjectedWallpaperState } from './types.js';
 
-export interface BuildInjectedWallpaperStateOptions {
-  readonly settings: WallpaperSettings;
-  readonly findWallpaperById: (id: string) => Promise<WallpaperItem | null>;
-  readonly serverBaseUrl: string;
+export interface PreviewWallpaperSettingsOverride {
+  readonly wallpaperId: string;
+  readonly settings: WallpaperItemSettings;
 }
 
-// Resolves user settings and the active wallpaper into the payload pushed into Antigravity windows.
+export interface BuildInjectedWallpaperStateOptions {
+  readonly settings: GlobalSettings;
+  readonly findWallpaperById: (id: string) => Promise<WallpaperItem | null>;
+  readonly serverBaseUrl: string;
+  // Optional transient per-wallpaper settings override while dragging a slider without writing disk.
+  readonly previewWallpaperSettings?: PreviewWallpaperSettingsOverride | undefined;
+}
+
+// Resolves global settings and the active wallpaper (with its own settings) into the CDP payload.
 export async function buildInjectedWallpaperState(
   options: BuildInjectedWallpaperStateOptions,
 ): Promise<InjectedWallpaperState> {
-  const { settings, findWallpaperById, serverBaseUrl } = options;
-  let activeWallpaper: InjectedWallpaperState['wallpaper'] = null;
+  const { settings, findWallpaperById, serverBaseUrl, previewWallpaperSettings } = options;
+  let activeWallpaper: InjectedActiveWallpaper | null = null;
 
   if (settings.enabled && settings.activeWallpaperId) {
     const found = await findWallpaperById(settings.activeWallpaperId);
     if (found) {
+      const effectiveSettings =
+        previewWallpaperSettings && previewWallpaperSettings.wallpaperId === found.id
+          ? previewWallpaperSettings.settings
+          : found.settings;
+
       activeWallpaper = {
         id: found.id,
         mediaType: found.mediaType,
-        entryUrl: `${serverBaseUrl}${buildMediaEntryPath(found.id)}`,
+        mediaUrl: `${serverBaseUrl}${buildWallpaperMediaPath(found.id)}`,
+        settings: effectiveSettings,
       };
     }
   }
 
   return {
     enabled: settings.enabled,
-    darkness: settings.darkness,
     panelOverlay: settings.panelOverlay,
-    blurPx: settings.blurPx,
-    muted: settings.muted,
-    volume: settings.volume,
     panelUrl: serverBaseUrl,
     wallpaper: activeWallpaper,
   };
@@ -43,11 +52,7 @@ export async function buildInjectedWallpaperState(
 // Default disabled payload used before the initial wallpaper state is resolved on startup.
 export const DISABLED_WALLPAPER_STATE: InjectedWallpaperState = {
   enabled: false,
-  darkness: DEFAULT_WALLPAPER_SETTINGS.darkness,
-  panelOverlay: DEFAULT_WALLPAPER_SETTINGS.panelOverlay,
-  blurPx: DEFAULT_WALLPAPER_SETTINGS.blurPx,
-  muted: DEFAULT_WALLPAPER_SETTINGS.muted,
-  volume: DEFAULT_WALLPAPER_SETTINGS.volume,
+  panelOverlay: DEFAULT_GLOBAL_SETTINGS.panelOverlay,
   panelUrl: '',
   wallpaper: null,
 };

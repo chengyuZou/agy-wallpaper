@@ -1,11 +1,38 @@
 export type {
   ImageWallpaper,
+  ScannedImageWallpaper,
+  ScannedVideoWallpaper,
+  ScannedWallpaperItem,
+  ScannedWebWallpaper,
   VideoWallpaper,
   WallpaperItem,
   WallpaperMediaType,
   WallpaperSource,
   WebWallpaper,
 } from './types.js';
+
+export {
+  DEFAULT_WALLPAPER_ITEM_SETTINGS,
+  WALLPAPER_ITEM_SETTINGS_LIMITS,
+} from './settings/types.js';
+export type {
+  WallpaperItemSettings,
+  WallpaperItemSettingsPatch,
+} from './settings/types.js';
+
+export {
+  isWallpaperItemSettingsEqual,
+  mergeWallpaperItemSettings,
+  sanitizeWallpaperItemSettingsPatch,
+} from './settings/sanitize.js';
+
+export {
+  createWallpaperItemSettingsStore,
+  resolveWallpaperSettingsDir,
+} from './settings/store.js';
+export type {
+  WallpaperItemSettingsStore,
+} from './settings/store.js';
 
 export {
   PROJECT_JSON_FILE_NAME,
@@ -51,6 +78,8 @@ export type {
   BatchImportFailure,
   BatchImportResult,
   ImportedLocalWallpaper,
+  ScannedBatchImportResult,
+  ScannedImportedLocalWallpaper,
 } from './local/manage-local.js';
 
 export {

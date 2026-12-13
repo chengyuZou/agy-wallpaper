@@ -1,15 +1,15 @@
 export {
-  DEFAULT_WALLPAPER_SETTINGS,
-  WALLPAPER_SETTINGS_LIMITS,
+  DEFAULT_GLOBAL_SETTINGS,
+  GLOBAL_SETTINGS_LIMITS,
 } from './types.js';
 export type {
-  WallpaperSettings,
-  WallpaperSettingsPatch,
+  GlobalSettings,
+  GlobalSettingsPatch,
 } from './types.js';
 
 export {
-  mergeWallpaperSettings,
-  sanitizeSettingsPatch,
+  mergeGlobalSettings,
+  sanitizeGlobalSettingsPatch,
 } from './sanitize.js';
 
 export {

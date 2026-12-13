@@ -12,7 +12,11 @@ import {
 } from './server/index.js';
 import type { StartWallpaperServerOptions, WallpaperServer } from './server/index.js';
 import { createSettingsStore, resolveSettingsFilePath } from './settings/index.js';
-import { createWallpaperCollection, resolveLocalWallpapersDir } from './wallpapers/index.js';
+import {
+  createWallpaperCollection,
+  resolveLocalWallpapersDir,
+  resolveWallpaperSettingsDir,
+} from './wallpapers/index.js';
 
 const DEFAULT_SIDECAR_PORT = 32190;
 const EXISTING_SIDECAR_PROBE_TIMEOUT_MS = 1000;
@@ -129,13 +133,17 @@ export async function startSidecar(options: StartSidecarOptions = {}): Promise<S
   const port = options.port ?? resolveSidecarPort();
   const dataDir = options.dataDir ?? resolveDataDir();
   const localWallpapersDir = resolveLocalWallpapersDir(dataDir);
+  const wallpaperSettingsDir = resolveWallpaperSettingsDir(dataDir);
   const settingsFilePath = resolveSettingsFilePath(dataDir);
 
   const currentModuleDir = path.dirname(fileURLToPath(import.meta.url));
   const distDir = options.distDir ?? currentModuleDir;
   const injectorScriptPath = path.join(distDir, 'injector.js');
 
-  const wallpapers = createWallpaperCollection({ localWallpapersDir });
+  const wallpapers = createWallpaperCollection({
+    localWallpapersDir,
+    wallpaperSettingsDir,
+  });
   const settingsStore = createSettingsStore(settingsFilePath);
 
   const [initialSettings, injectorBundleCode, uiDistDir] = await Promise.all([
@@ -158,11 +166,12 @@ export async function startSidecar(options: StartSidecarOptions = {}): Promise<S
     wallpapers,
     settingsStore,
     getCdpStatus: () => cdpInjector.getCdpStatus(),
-    syncToWindows: async (settings) => {
+    syncToWindows: async (settings, previewWallpaperSettings) => {
       const nextState = await buildInjectedWallpaperState({
         settings,
         findWallpaperById: wallpapers.findWallpaperById,
         serverBaseUrl,
+        previewWallpaperSettings,
       });
       await cdpInjector.updateWallpaperOnWindows(nextState);
     },

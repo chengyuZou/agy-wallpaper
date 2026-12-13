@@ -20,17 +20,25 @@ import {
   readProjectDir,
   validateProjectDir,
 } from '../read-project-dir.js';
-import type { ImageWallpaper, VideoWallpaper, WallpaperItem } from '../types.js';
+import type {
+  ImageWallpaper,
+  ScannedImageWallpaper,
+  ScannedVideoWallpaper,
+  ScannedWallpaperItem,
+  VideoWallpaper,
+  WallpaperItem,
+} from '../types.js';
 import { LOCAL_ALLOWED_MEDIA_TYPES, detectLocalFileMediaType } from './scan-local.js';
 
 export class WallpaperNotFoundError extends Error {
   constructor(wallpaperId: string) {
-    super(`Local wallpaper project not found: ${wallpaperId}`);
+    super(`Wallpaper not found: ${wallpaperId}`);
     this.name = 'WallpaperNotFoundError';
   }
 }
 
 export type ImportedLocalWallpaper = ImageWallpaper | VideoWallpaper;
+export type ScannedImportedLocalWallpaper = ScannedImageWallpaper | ScannedVideoWallpaper;
 
 export interface BatchImportFailure {
   readonly sourcePath: string;
@@ -39,6 +47,11 @@ export interface BatchImportFailure {
 
 export interface BatchImportResult {
   readonly imported: WallpaperItem[];
+  readonly failed: BatchImportFailure[];
+}
+
+export interface ScannedBatchImportResult {
+  readonly imported: ScannedWallpaperItem[];
   readonly failed: BatchImportFailure[];
 }
 
@@ -93,7 +106,7 @@ export async function importLocalWallpaper(
   localDir: string,
   sourceFilePath: string,
   title?: string,
-): Promise<ImportedLocalWallpaper> {
+): Promise<ScannedImportedLocalWallpaper> {
   const resolvedLocalDir = path.resolve(localDir);
   const resolvedSourcePath = path.resolve(sourceFilePath);
 
@@ -157,7 +170,7 @@ export async function importLocalWallpaperStream(
   fileName: string,
   sourceStream: Readable,
   title?: string,
-): Promise<ImportedLocalWallpaper> {
+): Promise<ScannedImportedLocalWallpaper> {
   const baseName = path.basename(fileName);
   if (!baseName || baseName === '.' || baseName === '..') {
     throw new Error(`Invalid wallpaper filename: ${fileName}`);
@@ -217,7 +230,7 @@ export async function importLocalWallpaperStream(
 export async function importLocalWallpaperFolder(
   localDir: string,
   sourceDirPath: string,
-): Promise<BatchImportResult> {
+): Promise<ScannedBatchImportResult> {
   const resolvedLocalDir = path.resolve(localDir);
   const resolvedSourceDir = path.resolve(sourceDirPath);
 
@@ -318,7 +331,7 @@ export async function importLocalWallpaperFolder(
     };
   }
 
-  const imported: WallpaperItem[] = [];
+  const imported: ScannedWallpaperItem[] = [];
   const failed: BatchImportFailure[] = [];
 
   for (const entry of entries) {
@@ -356,8 +369,8 @@ export async function importLocalWallpaperFolder(
 export async function importLocalWallpapers(
   localDir: string,
   sourcePaths: readonly string[],
-): Promise<BatchImportResult> {
-  const imported: WallpaperItem[] = [];
+): Promise<ScannedBatchImportResult> {
+  const imported: ScannedWallpaperItem[] = [];
   const failed: BatchImportFailure[] = [];
 
   for (const rawPath of sourcePaths) {
@@ -408,7 +421,7 @@ export async function renameLocalWallpaper(
   localDir: string,
   id: string,
   newTitle: string,
-): Promise<WallpaperItem> {
+): Promise<ScannedWallpaperItem> {
   const localId = extractSafeLocalId(id);
   if (!localId) {
     throw new Error(`Invalid local wallpaper ID: ${id}`);
@@ -467,7 +480,7 @@ export async function saveLocalWallpaperPreview(
   id: string,
   previewBytes: Uint8Array,
   extension: '.jpg' | '.webp' | '.png' = '.jpg',
-): Promise<WallpaperItem> {
+): Promise<ScannedWallpaperItem> {
   const localId = extractSafeLocalId(id);
   if (!localId) {
     throw new Error(`Invalid local wallpaper ID: ${id}`);

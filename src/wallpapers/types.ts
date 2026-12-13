@@ -1,3 +1,5 @@
+import type { WallpaperItemSettings } from './settings/types.js';
+
 export type WallpaperSource = 'steam' | 'local';
 
 export type WallpaperMediaType = 'image' | 'video' | 'web';
@@ -7,6 +9,8 @@ interface WallpaperBase {
   readonly id: string;
   readonly source: WallpaperSource;
   readonly title: string;
+  // Per-wallpaper display and audio overrides merged with defaults.
+  readonly settings: WallpaperItemSettings;
 }
 
 export interface ImageWallpaper extends WallpaperBase {
@@ -34,3 +38,12 @@ export interface WebWallpaper extends WallpaperBase {
 }
 
 export type WallpaperItem = ImageWallpaper | VideoWallpaper | WebWallpaper;
+
+// Disk-scanned variants before WallpaperCollection attaches per-wallpaper settings.
+export type ScannedImageWallpaper = Omit<ImageWallpaper, 'settings'>;
+export type ScannedVideoWallpaper = Omit<VideoWallpaper, 'settings'>;
+export type ScannedWebWallpaper = Omit<WebWallpaper, 'settings'>;
+export type ScannedWallpaperItem =
+  | ScannedImageWallpaper
+  | ScannedVideoWallpaper
+  | ScannedWebWallpaper;

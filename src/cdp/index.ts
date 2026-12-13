@@ -1,6 +1,7 @@
 export type {
   CdpConnectionState,
   CdpStatus,
+  InjectedActiveWallpaper,
   InjectedWallpaperState,
 } from './types.js';
 
@@ -29,7 +30,10 @@ export {
   buildInjectedWallpaperState,
   buildUpdateWallpaperExpression,
 } from './injection-scripts.js';
-export type { BuildInjectedWallpaperStateOptions } from './injection-scripts.js';
+export type {
+  BuildInjectedWallpaperStateOptions,
+  PreviewWallpaperSettingsOverride,
+} from './injection-scripts.js';
 
 export { createCdpWindowInjector } from './window-injector.js';
 export type {

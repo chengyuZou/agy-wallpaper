@@ -1,9 +1,9 @@
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { HTTPException } from 'hono/http-exception';
-import type { CdpStatus } from '../../cdp/index.js';
+import type { CdpStatus, PreviewWallpaperSettingsOverride } from '../../cdp/index.js';
 import { resolveSafeChildPath } from '../../platform/fs-helpers.js';
-import type { SettingsStore, WallpaperSettings } from '../../settings/index.js';
+import type { GlobalSettings, SettingsStore } from '../../settings/index.js';
 import type { WallpaperCollection } from '../../wallpapers/index.js';
 import { UPLOAD_FILENAME_HEADER } from '../http/headers.js';
 import { createDiskFileResponse } from '../http/send-file.js';
@@ -16,7 +16,10 @@ export interface RouteContext {
   readonly wallpapers: WallpaperCollection;
   readonly settingsStore: SettingsStore;
   readonly getCdpStatus: () => CdpStatus;
-  readonly syncToWindows: (settings: WallpaperSettings) => Promise<void>;
+  readonly syncToWindows: (
+    settings: GlobalSettings,
+    previewWallpaperSettings?: PreviewWallpaperSettingsOverride,
+  ) => Promise<void>;
   readonly updateCdpPort: (nextPort: number) => Promise<void>;
   readonly uiDistDir: string | null;
   readonly getAllowedPort?: () => number | null;

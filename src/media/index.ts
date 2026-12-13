@@ -1,7 +1,7 @@
 export { getMediaMimeType } from './mime-types.js';
 
 export {
-  buildMediaEntryPath,
+  buildWallpaperMediaPath,
   buildMediaPreviewPath,
   resolveWallpaperAsset,
 } from './resolve-wallpaper-asset.js';
