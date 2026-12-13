@@ -1,0 +1,59 @@
+/* Color palette, radii, shadows, and motion tokens shared across the panel. */
+
+:root {
+  color-scheme: dark;
+  --bg-canvas: #101218;
+  --bg-surface: #171a22;
+  --bg-surface-hover: #1e222d;
+  --bg-surface-strong: #232836;
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --text-primary: #eef1f7;
+  --text-secondary: #a8b0c2;
+  --text-tertiary: #757e93;
+  --accent: #5da9ff;
+  --accent-soft: rgba(93, 169, 255, 0.16);
+  --accent-border: rgba(93, 169, 255, 0.55);
+  --success: #4ade80;
+  --success-soft: rgba(74, 222, 128, 0.14);
+  --warning: #fbbf24;
+  --warning-soft: rgba(251, 191, 36, 0.14);
+  --danger: #f87171;
+  --danger-soft: rgba(248, 113, 113, 0.14);
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-pill: 999px;
+  --shadow-card: 0 6px 18px rgba(0, 0, 0, 0.32);
+  --shadow-focus: 0 0 0 2px rgba(93, 169, 255, 0.45);
+  --ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
+  --duration-fast: 140ms;
+  --duration-base: 220ms;
+  --duration-slow: 320ms;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}

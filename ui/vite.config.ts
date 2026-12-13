@@ -10,6 +10,12 @@ export default defineConfig({
   root: uiDir,
   base: './',
   plugins: [vue()],
+  server: {
+    proxy: {
+      '/api': 'http://127.0.0.1:32190',
+      '/media': 'http://127.0.0.1:32190',
+    },
+  },
   build: {
     outDir: path.join(rootDir, 'dist/ui'),
     emptyOutDir: true,

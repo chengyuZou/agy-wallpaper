@@ -1,0 +1,105 @@
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface-strong);
+  color: var(--text-primary);
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-standard);
+}
+
+.size-sm {
+  height: 26px;
+  padding: 0 9px;
+  font-size: 12px;
+}
+
+.size-md {
+  height: 30px;
+  padding: 0 11px;
+  font-size: 13px;
+}
+
+.block {
+  width: 100%;
+}
+
+.button:hover:not(:disabled) {
+  background: #2b3142;
+  border-color: var(--border-strong);
+}
+
+.button:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.button:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+.button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.variant-primary {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: #dbeafe;
+}
+
+.variant-primary:hover:not(:disabled) {
+  background: rgba(93, 169, 255, 0.24);
+}
+
+.variant-danger {
+  background: var(--danger-soft);
+  border-color: rgba(248, 113, 113, 0.38);
+  color: #fecaca;
+}
+
+.variant-danger:hover:not(:disabled) {
+  background: rgba(248, 113, 113, 0.24);
+}
+
+.variant-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-secondary);
+}
+
+.variant-ghost:hover:not(:disabled) {
+  background: var(--bg-surface-hover);
+  color: var(--text-primary);
+}
+
+.spinner {
+  width: 12px;
+  height: 12px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: button-spin 650ms linear infinite;
+}
+
+@keyframes button-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .button,
+  .spinner {
+    transition-duration: 1ms;
+    animation-duration: 1ms;
+  }
+}
