@@ -3,6 +3,7 @@ export { getMediaMimeType } from './mime-types.js';
 export {
   buildWallpaperMediaPath,
   buildMediaPreviewPath,
+  buildWebWallpaperBaseHref,
   resolveWallpaperAsset,
 } from './resolve-wallpaper-asset.js';
 export type { WallpaperAssetRequest } from './resolve-wallpaper-asset.js';

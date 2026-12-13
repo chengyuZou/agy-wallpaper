@@ -115,6 +115,7 @@ describe('local wallpaper scan and management', () => {
         rootDir: path.resolve(copiedWebDir),
         entryHtmlFile: 'index.html',
         previewImagePath: null,
+        customProperties: [],
       },
     ]);
   });

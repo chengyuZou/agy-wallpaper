@@ -68,6 +68,9 @@ export const useWallpapersStore = defineStore('wallpapers', () => {
             settings: {
               ...item.settings,
               ...patch,
+              properties: patch.properties
+                ? { ...item.settings.properties, ...patch.properties }
+                : item.settings.properties,
             },
           }
         : item,

@@ -5,7 +5,6 @@ import {
   cp,
   mkdir,
   readdir,
-  readFile,
   rename,
   rm,
   stat,
@@ -14,10 +13,15 @@ import {
 import path from 'node:path';
 import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { getErrorCode, isPathInsideOrEqual } from '../../platform/fs-helpers.js';
+import {
+  getErrorCode,
+  isPathInsideOrEqual,
+  writeJsonAtomically,
+} from '../../platform/fs-helpers.js';
 import {
   PROJECT_JSON_FILE_NAME,
   readProjectDir,
+  readRawProjectJson,
   validateProjectDir,
 } from '../read-project-dir.js';
 import type {
@@ -92,15 +96,6 @@ async function isExistingFile(filePath: string): Promise<boolean> {
   }
 }
 
-async function writeProjectJsonAtomically(
-  projectJsonPath: string,
-  payload: Record<string, unknown>,
-): Promise<void> {
-  const tempPath = `${projectJsonPath}.${randomBytes(4).toString('hex')}.tmp`;
-  await writeFile(tempPath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
-  await rename(tempPath, projectJsonPath);
-}
-
 // Imports a single local image or video into its own random-ID folder with a Wallpaper Engine style project.json.
 export async function importLocalWallpaper(
   localDir: string,
@@ -143,7 +138,7 @@ export async function importLocalWallpaper(
       file: originalFileName,
     };
 
-    await writeProjectJsonAtomically(projectJsonPath, projectData);
+    await writeJsonAtomically(projectJsonPath, projectData);
   } catch (error) {
     // Clean up partially created folder so failed imports never leave broken entries on disk.
     await rm(itemDir, { recursive: true, force: true }).catch(() => {});
@@ -205,7 +200,7 @@ export async function importLocalWallpaperStream(
       file: baseName,
     };
 
-    await writeProjectJsonAtomically(projectJsonPath, projectData);
+    await writeJsonAtomically(projectJsonPath, projectData);
   } catch (error) {
     await rm(itemDir, { recursive: true, force: true }).catch(() => {});
     throw error;
@@ -437,17 +432,14 @@ export async function renameLocalWallpaper(
 
   let existingProject: Record<string, unknown>;
   try {
-    const rawText = await readFile(projectJsonPath, 'utf8');
-    const parsed: unknown = JSON.parse(rawText.replace(/^\uFEFF/, ''));
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      throw new Error(`Invalid project.json in "${itemDir}".`);
-    }
-
-    existingProject = parsed as Record<string, unknown>;
-  } catch (error) {
-    const code = getErrorCode(error);
-    if (code === 'ENOENT' || code === 'ENOTDIR') {
+    const loaded = await readRawProjectJson(itemDir);
+    if (!loaded) {
       throw new WallpaperNotFoundError(id);
+    }
+    existingProject = loaded;
+  } catch (error) {
+    if (error instanceof WallpaperNotFoundError) {
+      throw error;
     }
 
     console.warn(`[agy-wallpaper] Failed to read "${projectJsonPath}" before rename:`, error);
@@ -459,7 +451,7 @@ export async function renameLocalWallpaper(
     title: cleanedTitle,
   };
 
-  await writeProjectJsonAtomically(projectJsonPath, updatedProject);
+  await writeJsonAtomically(projectJsonPath, updatedProject);
 
   const updatedItem = await readProjectDir({
     source: 'local',
@@ -493,22 +485,9 @@ export async function saveLocalWallpaperPreview(
   const itemDir = path.join(path.resolve(localDir), localId);
   const projectJsonPath = path.join(itemDir, PROJECT_JSON_FILE_NAME);
 
-  let existingProject: Record<string, unknown>;
-  try {
-    const rawText = await readFile(projectJsonPath, 'utf8');
-    const parsed: unknown = JSON.parse(rawText.replace(/^\uFEFF/, ''));
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      throw new Error(`Invalid project.json in "${itemDir}".`);
-    }
-
-    existingProject = parsed as Record<string, unknown>;
-  } catch (error) {
-    const code = getErrorCode(error);
-    if (code === 'ENOENT' || code === 'ENOTDIR') {
-      throw new WallpaperNotFoundError(id);
-    }
-
-    throw error;
+  const existingProject = await readRawProjectJson(itemDir);
+  if (!existingProject) {
+    throw new WallpaperNotFoundError(id);
   }
 
   const previewFileName = `preview${extension}`;
@@ -527,7 +506,7 @@ export async function saveLocalWallpaperPreview(
     ...existingProject,
     preview: previewFileName,
   };
-  await writeProjectJsonAtomically(projectJsonPath, updatedProject);
+  await writeJsonAtomically(projectJsonPath, updatedProject);
 
   const updatedItem = await readProjectDir({
     source: 'local',

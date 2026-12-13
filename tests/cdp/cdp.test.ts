@@ -145,6 +145,7 @@ describe('createCdpWindowInjector', () => {
         blurPx: 0,
         muted: true,
         volume: 0.5,
+        properties: {},
       },
     },
   };

@@ -103,7 +103,16 @@ describe('startWallpaperServer', () => {
     await writeFile(path.join(webSourceDir, 'app.js'), 'console.log(1);');
     await writeFile(
       path.join(webSourceDir, PROJECT_JSON_FILE_NAME),
-      JSON.stringify({ title: 'Clock', type: 'web', file: 'index.html' }),
+      JSON.stringify({
+        title: 'Clock',
+        type: 'web',
+        file: 'index.html',
+        general: {
+          properties: {
+            speed: { text: 'Speed', type: 'slider', min: 0.5, max: 3, value: 1, fraction: true },
+          },
+        },
+      }),
     );
 
     const syncedPayloads: Array<{
@@ -159,6 +168,7 @@ describe('startWallpaperServer', () => {
         mediaType: string;
         mediaUrl: string;
         settings: WallpaperItemSettings;
+        customProperties: unknown[];
       }>;
       failed: unknown[];
     };
@@ -210,6 +220,19 @@ describe('startWallpaperServer', () => {
 
     const videoItem = batchJson.imported.find((item) => item.mediaType === 'video')!;
     const webItem = batchJson.imported.find((item) => item.mediaType === 'web')!;
+    expect(videoItem.customProperties).toEqual([]);
+    expect(webItem.customProperties).toEqual([
+      {
+        key: 'speed',
+        label: 'Speed',
+        order: Number.MAX_SAFE_INTEGER,
+        type: 'slider',
+        min: 0.5,
+        max: 3,
+        step: 0.01,
+        defaultValue: 1,
+      },
+    ]);
 
     // 3. Media 200, 304 ETag, 206 Range, 416 invalid Range, and web sub-file.
     const fullMediaRes = await fetch(`${server.baseUrl}${videoItem.mediaUrl}`);
@@ -241,6 +264,21 @@ describe('startWallpaperServer', () => {
     );
     expect(webAssetRes.status).toBe(200);
     expect(await webAssetRes.text()).toBe('console.log(1);');
+
+    const webEntryRes = await fetch(`${server.baseUrl}${webItem.mediaUrl}`);
+    expect(webEntryRes.status).toBe(200);
+    expect(webEntryRes.headers.get('content-type')).toContain('text/html');
+    const webEntryHtml = await webEntryRes.text();
+    expect(webEntryHtml).toContain(`<base href="/media/${encodeURIComponent(webItem.id)}/files/">`);
+    expect(webEntryHtml).toContain('agy-wallpaper-properties');
+    expect(webEntryHtml).toContain('<script src="app.js"></script>');
+
+    const webEtag = webEntryRes.headers.get('etag')!;
+    expect(webEtag).toBeTruthy();
+    const webNotModifiedRes = await fetch(`${server.baseUrl}${webItem.mediaUrl}`, {
+      headers: { 'If-None-Match': webEtag },
+    });
+    expect(webNotModifiedRes.status).toBe(304);
 
     // 4. Settings PATCH validates JSON object, triggers syncToWindows and updateCdpPort.
     const invalidJsonRes = await fetch(`${server.baseUrl}/api/settings`, {
@@ -302,6 +340,7 @@ describe('startWallpaperServer', () => {
       blurPx: 8,
       muted: false,
       volume: 0.8,
+      properties: {},
     });
 
     const itemPreviewRes = await fetch(
@@ -320,19 +359,38 @@ describe('startWallpaperServer', () => {
         blurPx: 14,
         muted: false,
         volume: 0.8,
+        properties: {},
       },
     });
 
-    // Customize a second wallpaper too so we can verify global reset leaves per-wallpaper settings untouched.
+    // Customize a second wallpaper (including web customProperties) and verify preview clamping & persistence.
     const webPatchRes = await fetch(
       `${server.baseUrl}/api/wallpapers/${encodeURIComponent(webItem.id)}/settings`,
       {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ darkness: 0.1 }),
+        body: JSON.stringify({ darkness: 0.1, properties: { speed: 99, ignored: true } }),
       },
     );
     expect(webPatchRes.status).toBe(200);
+    const patchedWeb = ((await webPatchRes.json()) as {
+      wallpaper: { settings: WallpaperItemSettings };
+    }).wallpaper;
+    expect(patchedWeb.settings.properties).toEqual({ speed: 3 });
+
+    const webPreviewRes = await fetch(
+      `${server.baseUrl}/api/wallpapers/${encodeURIComponent(webItem.id)}/settings?preview=true`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ properties: { speed: 2 } }),
+      },
+    );
+    expect(webPreviewRes.status).toBe(200);
+    const previewedWeb = ((await webPreviewRes.json()) as {
+      wallpaper: { settings: WallpaperItemSettings };
+    }).wallpaper;
+    expect(previewedWeb.settings.properties).toEqual({ speed: 2 });
 
     const itemResetRes = await fetch(
       `${server.baseUrl}/api/wallpapers/${encodeURIComponent(videoItem.id)}/settings/reset`,

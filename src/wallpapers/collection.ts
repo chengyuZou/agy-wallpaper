@@ -16,6 +16,7 @@ import type {
   ScannedImportedLocalWallpaper,
 } from './local/manage-local.js';
 import { scanLocalWallpapers } from './local/scan-local.js';
+import { sanitizeCustomProperties } from './settings/sanitize.js';
 import { createWallpaperItemSettingsStore } from './settings/store.js';
 import { DEFAULT_WALLPAPER_ITEM_SETTINGS } from './settings/types.js';
 import type { WallpaperItemSettings } from './settings/types.js';
@@ -72,9 +73,13 @@ function attachSettings(
   item: ScannedWallpaperItem,
   settings: WallpaperItemSettings,
 ): WallpaperItem {
+  const customProperties = item.mediaType === 'web' ? item.customProperties : [];
   return {
     ...item,
-    settings: { ...settings },
+    settings: {
+      ...settings,
+      properties: sanitizeCustomProperties(settings.properties, customProperties),
+    },
   };
 }
 
@@ -84,7 +89,10 @@ function attachImportedSettings(
 ): ImportedLocalWallpaper {
   return {
     ...item,
-    settings: { ...settings },
+    settings: {
+      ...settings,
+      properties: {},
+    },
   };
 }
 
@@ -303,7 +311,8 @@ export function createWallpaperCollection(
       throw new WallpaperNotFoundError(id);
     }
 
-    const nextSettings = await itemSettingsStore.updateForWallpaper(id, rawPatch);
+    const customProperties = existing.mediaType === 'web' ? existing.customProperties : [];
+    const nextSettings = await itemSettingsStore.updateForWallpaper(id, rawPatch, customProperties);
     const updatedItem: WallpaperItem = {
       ...existing,
       settings: nextSettings,

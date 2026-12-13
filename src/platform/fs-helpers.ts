@@ -6,6 +6,39 @@ const RENAME_MAX_RETRIES = 2;
 const RENAME_RETRY_DELAY_MS = 100;
 const TRANSIENT_LOCK_ERROR_CODES = new Set(['EPERM', 'EACCES', 'EBUSY']);
 
+export const DEFAULT_SCAN_CONCURRENCY = 8;
+
+// Runs async work over items with a fixed worker cap while preserving input order.
+export async function mapWithConcurrency<TInput, TResult>(
+  items: readonly TInput[],
+  concurrency: number,
+  mapper: (item: TInput) => Promise<TResult>,
+): Promise<TResult[]> {
+  if (items.length === 0) {
+    return [];
+  }
+
+  const results = new Array<TResult>(items.length);
+  let nextIndex = 0;
+  const workerCount = Math.min(Math.max(1, concurrency), items.length);
+
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (true) {
+        const currentIndex = nextIndex;
+        nextIndex += 1;
+        if (currentIndex >= items.length) {
+          return;
+        }
+
+        results[currentIndex] = await mapper(items[currentIndex]!);
+      }
+    }),
+  );
+
+  return results;
+}
+
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }

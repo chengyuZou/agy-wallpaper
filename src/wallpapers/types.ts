@@ -27,6 +27,56 @@ export interface VideoWallpaper extends WallpaperBase {
   readonly previewImagePath: string | null;
 }
 
+export type WallpaperPropertyValue = string | number | boolean;
+
+export interface WallpaperComboOption {
+  readonly label: string;
+  readonly value: string;
+}
+
+interface WallpaperPropertyBase {
+  readonly key: string;
+  readonly label: string;
+  readonly order: number;
+}
+
+export interface WallpaperSliderProperty extends WallpaperPropertyBase {
+  readonly type: 'slider';
+  readonly min: number;
+  readonly max: number;
+  readonly step: number;
+  readonly defaultValue: number;
+}
+
+export interface WallpaperBoolProperty extends WallpaperPropertyBase {
+  readonly type: 'bool';
+  readonly defaultValue: boolean;
+}
+
+export interface WallpaperComboProperty extends WallpaperPropertyBase {
+  readonly type: 'combo';
+  readonly options: readonly WallpaperComboOption[];
+  readonly defaultValue: string;
+}
+
+export interface WallpaperColorProperty extends WallpaperPropertyBase {
+  readonly type: 'color';
+  // Space-separated RGB decimals in [0, 1], matching Wallpaper Engine's project.json format.
+  readonly defaultValue: string;
+}
+
+export interface WallpaperTextInputProperty extends WallpaperPropertyBase {
+  readonly type: 'textinput';
+  readonly defaultValue: string;
+}
+
+export type WallpaperProperty =
+  | WallpaperSliderProperty
+  | WallpaperBoolProperty
+  | WallpaperComboProperty
+  | WallpaperColorProperty
+  | WallpaperTextInputProperty;
+
 // Wallpaper Engine "web" wallpapers are mini HTML/CSS/JS sites rendered inside an iframe.
 export interface WebWallpaper extends WallpaperBase {
   readonly mediaType: 'web';
@@ -35,6 +85,8 @@ export interface WebWallpaper extends WallpaperBase {
   // Forward-slash path to the entry HTML file, relative to rootDir.
   readonly entryHtmlFile: string;
   readonly previewImagePath: string | null;
+  // Ordered author-defined properties parsed from project.json general.properties.
+  readonly customProperties: readonly WallpaperProperty[];
 }
 
 export type WallpaperItem = ImageWallpaper | VideoWallpaper | WebWallpaper;

@@ -1,11 +1,11 @@
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
-import { getErrorCode } from '../../platform/fs-helpers.js';
 import {
   DEFAULT_SCAN_CONCURRENCY,
+  getErrorCode,
   mapWithConcurrency,
-  readProjectDir,
-} from '../read-project-dir.js';
+} from '../../platform/fs-helpers.js';
+import { readProjectDir } from '../read-project-dir.js';
 import type { ScannedWallpaperItem, WallpaperMediaType } from '../types.js';
 import {
   LOCAL_IMAGE_EXTENSION_LIST,

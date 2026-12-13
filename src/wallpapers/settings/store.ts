@@ -1,15 +1,18 @@
 import { readdir, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import {
+  DEFAULT_SCAN_CONCURRENCY,
   getErrorCode,
+  mapWithConcurrency,
   resolveSafeChildPath,
   writeJsonAtomically,
 } from '../../platform/fs-helpers.js';
-import { DEFAULT_SCAN_CONCURRENCY, mapWithConcurrency } from '../read-project-dir.js';
 import {
+  cloneWallpaperItemSettings,
   isWallpaperItemSettingsEqual,
   mergeWallpaperItemSettings,
 } from './sanitize.js';
+import type { WallpaperProperty } from '../types.js';
 import { DEFAULT_WALLPAPER_ITEM_SETTINGS } from './types.js';
 import type { WallpaperItemSettings } from './types.js';
 
@@ -44,9 +47,26 @@ function decodeWallpaperIdFromFileName(fileName: string): string | null {
 export interface WallpaperItemSettingsStore {
   loadAll(): Promise<ReadonlyMap<string, WallpaperItemSettings>>;
   getForWallpaper(wallpaperId: string): Promise<WallpaperItemSettings>;
-  updateForWallpaper(wallpaperId: string, rawPatch: unknown): Promise<WallpaperItemSettings>;
+  updateForWallpaper(
+    wallpaperId: string,
+    rawPatch: unknown,
+    customProperties?: readonly WallpaperProperty[],
+  ): Promise<WallpaperItemSettings>;
   resetForWallpaper(wallpaperId: string): Promise<WallpaperItemSettings>;
   deleteForWallpaper(wallpaperId: string): Promise<void>;
+}
+
+function serializeSettingsForDisk(settings: WallpaperItemSettings): object {
+  if (Object.keys(settings.properties).length === 0) {
+    return {
+      darkness: settings.darkness,
+      blurPx: settings.blurPx,
+      muted: settings.muted,
+      volume: settings.volume,
+    };
+  }
+
+  return settings;
 }
 
 export function resolveWallpaperSettingsDir(dataDir: string): string {
@@ -170,20 +190,21 @@ export function createWallpaperItemSettingsStore(
   async function getForWallpaper(wallpaperId: string): Promise<WallpaperItemSettings> {
     const overrides = await ensureLoaded();
     const existing = overrides.get(wallpaperId);
-    return existing ? { ...existing } : { ...DEFAULT_WALLPAPER_ITEM_SETTINGS };
+    return cloneWallpaperItemSettings(existing ?? DEFAULT_WALLPAPER_ITEM_SETTINGS);
   }
 
   function updateForWallpaper(
     wallpaperId: string,
     rawPatch: unknown,
+    customProperties?: readonly WallpaperProperty[],
   ): Promise<WallpaperItemSettings> {
     return enqueueWriteForWallpaper(wallpaperId, async () => {
       const overrides = await ensureLoaded();
       const current = overrides.get(wallpaperId) ?? DEFAULT_WALLPAPER_ITEM_SETTINGS;
-      const next = mergeWallpaperItemSettings(rawPatch, current);
+      const next = mergeWallpaperItemSettings(rawPatch, current, customProperties);
 
       if (isWallpaperItemSettingsEqual(current, next)) {
-        return { ...next };
+        return cloneWallpaperItemSettings(next);
       }
 
       const filePath = resolveSettingsFilePathForId(resolvedDir, wallpaperId);
@@ -191,11 +212,11 @@ export function createWallpaperItemSettingsStore(
         await rm(filePath, { force: true });
         overrides.delete(wallpaperId);
       } else {
-        await writeJsonAtomically(filePath, next);
+        await writeJsonAtomically(filePath, serializeSettingsForDisk(next));
         overrides.set(wallpaperId, next);
       }
 
-      return { ...next };
+      return cloneWallpaperItemSettings(next);
     });
   }
 
@@ -205,7 +226,7 @@ export function createWallpaperItemSettingsStore(
       const filePath = resolveSettingsFilePathForId(resolvedDir, wallpaperId);
       await rm(filePath, { force: true });
       overrides.delete(wallpaperId);
-      return { ...DEFAULT_WALLPAPER_ITEM_SETTINGS };
+      return cloneWallpaperItemSettings(DEFAULT_WALLPAPER_ITEM_SETTINGS);
     });
   }
 

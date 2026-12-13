@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  buildWebWallpaperBaseHref,
   getMediaMimeType,
   inspectMediaFile,
   openMediaReadStream,
@@ -83,6 +84,7 @@ describe('resolveWallpaperAsset', () => {
       rootDir: path.resolve('/steam/2002'),
       entryHtmlFile: 'dist/index.html',
       previewImagePath: path.resolve('/steam/2002/preview.jpg'),
+      customProperties: [],
     };
 
     expect(resolveWallpaperAsset(imageWallpaper, { kind: 'preview' })).toBe(
@@ -111,6 +113,13 @@ describe('resolveWallpaperAsset', () => {
     expect(
       resolveWallpaperAsset(webWallpaper, { kind: 'web-file', relativePath: 'a\0b.js' }),
     ).toBeNull();
+
+    expect(buildWebWallpaperBaseHref({ id: 'steam:2002', entryHtmlFile: 'index.html' })).toBe(
+      '/media/steam%3A2002/files/',
+    );
+    expect(
+      buildWebWallpaperBaseHref({ id: 'steam:2002', entryHtmlFile: 'dist/sub folder/index.html' }),
+    ).toBe('/media/steam%3A2002/files/dist/sub%20folder/');
   });
 });
 

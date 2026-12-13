@@ -1,9 +1,125 @@
+import { readFile } from 'node:fs/promises';
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
-import { resolveWallpaperAsset } from '../../media/index.js';
+import {
+  buildWebWallpaperBaseHref,
+  inspectMediaFile,
+  resolveWallpaperAsset,
+} from '../../media/index.js';
 import type { WallpaperAssetRequest } from '../../media/index.js';
+import type { WebWallpaper } from '../../wallpapers/index.js';
 import { createDiskFileResponse } from '../http/send-file.js';
 import type { RouteContext } from './index.js';
+
+// Keep this bridge independent of mutable property values so large web wallpapers (often 10 MB+)
+// are not reloaded when sliders move; live updates arrive via iframe postMessage instead.
+const WEB_PROPERTY_BRIDGE_SCRIPT = [
+  '<script>',
+  '(() => {',
+  "  const MESSAGE_TYPE = 'agy-wallpaper-properties';",
+  '  let latestProperties = null;',
+  '',
+  '  function forwardProperties(properties) {',
+  "    if (!properties || typeof properties !== 'object') return;",
+  '    const listener = window.wallpaperPropertyListener;',
+  "    if (listener && typeof listener.applyUserProperties === 'function') {",
+  '      listener.applyUserProperties(properties);',
+  '    }',
+  '  }',
+  '',
+  "  window.addEventListener('message', (event) => {",
+  '    if (window.parent !== window && event.source !== window.parent) return;',
+  '    const payload = event.data;',
+  "    if (!payload || payload.type !== MESSAGE_TYPE || !payload.properties || typeof payload.properties !== 'object') {",
+  '      return;',
+  '    }',
+  '    latestProperties = { ...(latestProperties || {}), ...payload.properties };',
+  '    forwardProperties(payload.properties);',
+  '  });',
+  '',
+  "  window.addEventListener('DOMContentLoaded', () => {",
+  '    if (latestProperties) forwardProperties(latestProperties);',
+  '  });',
+  "  window.addEventListener('load', () => {",
+  '    if (latestProperties) forwardProperties(latestProperties);',
+  '  });',
+  '})();',
+  '</script>',
+].join('\n');
+
+function escapeHtmlAttr(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function injectWebEntryHead(rawHtml: string, baseHref: string): string {
+  const withoutBom = rawHtml.replace(/^\uFEFF/, '');
+  const snippet = `<base href="${escapeHtmlAttr(baseHref)}">\n${WEB_PROPERTY_BRIDGE_SCRIPT}`;
+
+  const headMatch = /<head\b[^>]*>/i.exec(withoutBom);
+  if (headMatch) {
+    const insertAt = headMatch.index + headMatch[0].length;
+    return `${withoutBom.slice(0, insertAt)}\n${snippet}${withoutBom.slice(insertAt)}`;
+  }
+
+  const htmlMatch = /<html\b[^>]*>/i.exec(withoutBom);
+  if (htmlMatch) {
+    const insertAt = htmlMatch.index + htmlMatch[0].length;
+    return `${withoutBom.slice(0, insertAt)}\n<head>\n${snippet}\n</head>${withoutBom.slice(insertAt)}`;
+  }
+
+  // Keep <!doctype html> on the first line when present so Chromium stays in standards mode.
+  const doctypeMatch = /<!doctype\b[^>]*>/i.exec(withoutBom);
+  if (doctypeMatch) {
+    const insertAt = doctypeMatch.index + doctypeMatch[0].length;
+    return `${withoutBom.slice(0, insertAt)}\n${snippet}${withoutBom.slice(insertAt)}`;
+  }
+
+  return `${snippet}\n${withoutBom}`;
+}
+
+async function createWebEntryHtmlResponse(
+  request: Request,
+  wallpaper: WebWallpaper,
+  resolvedFilePath: string,
+): Promise<Response | null> {
+  const metadata = await inspectMediaFile(resolvedFilePath);
+  if (!metadata) {
+    return null;
+  }
+
+  const rawHtml = await readFile(resolvedFilePath, 'utf8');
+  const injectedHtml = injectWebEntryHead(rawHtml, buildWebWallpaperBaseHref(wallpaper));
+  const bodyBuffer = Buffer.from(injectedHtml, 'utf8');
+  const cacheControl = 'no-cache';
+  const etag = `W/"${bodyBuffer.byteLength}-${Math.trunc(metadata.mtimeMs)}-web1"`;
+
+  if (request.headers.get('if-none-match') === etag) {
+    return new Response(null, {
+      status: 304,
+      headers: {
+        'Cache-Control': cacheControl,
+        ETag: etag,
+      },
+    });
+  }
+
+  const headers = new Headers({
+    'Content-Type': 'text/html; charset=utf-8',
+    'Content-Length': String(bodyBuffer.byteLength),
+    'Cache-Control': cacheControl,
+    ETag: etag,
+  });
+
+  if (request.method === 'HEAD') {
+    return new Response(null, { status: 200, headers });
+  }
+
+  return new Response(bodyBuffer, { status: 200, headers });
+}
 
 function decodePathSegments(rawPath: string): string {
   try {
@@ -32,7 +148,10 @@ async function serveWallpaperAsset(
     throw new HTTPException(404, { message: 'Requested wallpaper asset is unavailable.' });
   }
 
-  const fileResponse = await createDiskFileResponse(request, resolvedFilePath);
+  const fileResponse =
+    assetRequest.kind === 'entry' && wallpaper.mediaType === 'web'
+      ? await createWebEntryHtmlResponse(request, wallpaper, resolvedFilePath)
+      : await createDiskFileResponse(request, resolvedFilePath);
   if (!fileResponse) {
     throw new HTTPException(404, { message: 'Wallpaper asset file not found on disk.' });
   }

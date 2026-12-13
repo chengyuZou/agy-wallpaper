@@ -10,7 +10,11 @@ import {
   detectLocalFileMediaType,
   mergeWallpaperItemSettings,
 } from '../../wallpapers/index.js';
-import type { WallpaperItem, WallpaperItemSettingsPatch } from '../../wallpapers/index.js';
+import type {
+  WallpaperItem,
+  WallpaperItemSettingsPatch,
+  WallpaperProperty,
+} from '../../wallpapers/index.js';
 import { UPLOAD_FILENAME_HEADER } from '../http/headers.js';
 import type { RouteContext } from './index.js';
 
@@ -20,6 +24,7 @@ export type PublicWallpaperItem = Pick<
 > & {
   readonly mediaUrl: string;
   readonly previewUrl: string | null;
+  readonly customProperties: readonly WallpaperProperty[];
 };
 
 export function toPublicWallpaper(item: WallpaperItem): PublicWallpaperItem {
@@ -33,6 +38,7 @@ export function toPublicWallpaper(item: WallpaperItem): PublicWallpaperItem {
     settings: item.settings,
     mediaUrl: buildWallpaperMediaPath(item.id),
     previewUrl: hasPreview ? buildMediaPreviewPath(item.id) : null,
+    customProperties: item.mediaType === 'web' ? item.customProperties : [],
   };
 }
 
@@ -175,7 +181,8 @@ export function createWallpaperRoutes(context: RouteContext) {
           throw new HTTPException(404, { message: `Wallpaper not found: ${wallpaperId}` });
         }
 
-        const previewSettings = mergeWallpaperItemSettings(body, existing.settings);
+        const customProps = existing.mediaType === 'web' ? existing.customProperties : [];
+        const previewSettings = mergeWallpaperItemSettings(body, existing.settings, customProps);
         const currentGlobal = await context.settingsStore.load();
         if (currentGlobal.activeWallpaperId === wallpaperId) {
           await context.syncToWindows(currentGlobal, {

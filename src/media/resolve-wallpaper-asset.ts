@@ -1,5 +1,6 @@
+import path from 'node:path';
 import { resolveSafeChildPath } from '../platform/fs-helpers.js';
-import type { WallpaperItem } from '../wallpapers/types.js';
+import type { WallpaperItem, WebWallpaper } from '../wallpapers/types.js';
 
 export type WallpaperAssetRequest =
   // Main playable file rendered in the Antigravity background (image, video, or web entry HTML).
@@ -8,6 +9,26 @@ export type WallpaperAssetRequest =
   | { readonly kind: 'preview' }
   // Relative JS/CSS/image asset loaded by a "web" wallpaper's iframe; rejected for image/video wallpapers.
   | { readonly kind: 'web-file'; readonly relativePath: string };
+
+// Builds the HTTP base href for a web wallpaper's entry HTML so relative ./assets resolve under /media/:id/files/.
+export function buildWebWallpaperBaseHref(
+  wallpaper: Pick<WebWallpaper, 'id' | 'entryHtmlFile'>,
+): string {
+  const encodedId = encodeURIComponent(wallpaper.id);
+  const normalizedEntry = wallpaper.entryHtmlFile.replace(/\\/g, '/').replace(/^\/+/, '');
+  const entryDir = path.posix.dirname(normalizedEntry);
+  if (!entryDir || entryDir === '.') {
+    return `/media/${encodedId}/files/`;
+  }
+
+  const encodedDir = entryDir
+    .split('/')
+    .filter((segment) => segment.length > 0 && segment !== '.')
+    .map((segment) => encodeURIComponent(segment))
+    .join('/');
+
+  return encodedDir ? `/media/${encodedId}/files/${encodedDir}/` : `/media/${encodedId}/files/`;
+}
 
 // Builds the HTTP path for a wallpaper's playable media asset, shared by API responses and CDP payloads.
 export function buildWallpaperMediaPath(wallpaperId: string): string {

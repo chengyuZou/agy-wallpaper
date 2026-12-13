@@ -5,9 +5,17 @@ export type {
   ScannedWallpaperItem,
   ScannedWebWallpaper,
   VideoWallpaper,
+  WallpaperBoolProperty,
+  WallpaperColorProperty,
+  WallpaperComboOption,
+  WallpaperComboProperty,
   WallpaperItem,
   WallpaperMediaType,
+  WallpaperProperty,
+  WallpaperPropertyValue,
+  WallpaperSliderProperty,
   WallpaperSource,
+  WallpaperTextInputProperty,
   WebWallpaper,
 } from './types.js';
 
@@ -21,8 +29,10 @@ export type {
 } from './settings/types.js';
 
 export {
+  cloneWallpaperItemSettings,
   isWallpaperItemSettingsEqual,
   mergeWallpaperItemSettings,
+  sanitizeCustomProperties,
   sanitizeWallpaperItemSettingsPatch,
 } from './settings/sanitize.js';
 

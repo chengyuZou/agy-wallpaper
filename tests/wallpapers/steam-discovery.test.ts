@@ -191,6 +191,7 @@ describe('scanSteamWorkshopWallpapers', () => {
         rootDir: path.resolve(webDirD),
         entryHtmlFile: 'dist/index.html',
         previewImagePath: null,
+        customProperties: [],
       },
       {
         id: 'steam:1001',
@@ -202,5 +203,123 @@ describe('scanSteamWorkshopWallpapers', () => {
       },
     ]);
     expect(warnSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('parses ordered customProperties for web wallpapers, strips HTML labels, and skips schemecolor/display-only entries', async () => {
+    const libraryDir = await createTempDir();
+    const webDir = path.join(libraryDir, 'steamapps', 'workshop', 'content', WALLPAPER_ENGINE_APP_ID, '2830');
+    await mkdir(webDir, { recursive: true });
+    await writeFile(path.join(webDir, 'index.html'), '<html></html>');
+    await writeFile(
+      path.join(webDir, 'project.json'),
+      JSON.stringify({
+        title: 'Hina',
+        type: 'Web',
+        file: 'index.html',
+        general: {
+          properties: {
+            schemecolor: {
+              order: 0,
+              text: 'ui_browse_properties_scheme_color',
+              type: 'color',
+              value: '1 1 1',
+            },
+            note: {
+              order: 1,
+              text: 'Author note only',
+              type: 'text',
+            },
+            bgmvolume: {
+              order: 102,
+              text: '<b>BGM</b> Volume',
+              type: 'slider',
+              min: 0,
+              max: 1,
+              fraction: true,
+              value: 0.3,
+            },
+            skippv: {
+              order: 100,
+              text: 'Skip Intro',
+              type: 'bool',
+              value: true,
+            },
+            texttype: {
+              order: 103,
+              text: 'Language',
+              type: 'combo',
+              value: 2,
+              options: [
+                { label: 'JP', value: 1 },
+                { label: '<span>ZH</span>', value: 2 },
+              ],
+            },
+            accent: {
+              order: 104,
+              text: 'Accent',
+              type: 'color',
+              value: '0.2 0.5 1.5',
+            },
+            greeting: {
+              index: 105,
+              text: 'Greeting',
+              type: 'textinput',
+              value: 'Sensei',
+            },
+          },
+        },
+      }),
+    );
+
+    const items = await scanSteamWorkshopWallpapers([libraryDir]);
+    expect(items).toHaveLength(1);
+    const webItem = items[0];
+    expect(webItem?.mediaType).toBe('web');
+    if (webItem?.mediaType === 'web') {
+      expect(webItem.customProperties).toEqual([
+        {
+          key: 'skippv',
+          label: 'Skip Intro',
+          order: 100,
+          type: 'bool',
+          defaultValue: true,
+        },
+        {
+          key: 'bgmvolume',
+          label: 'BGM Volume',
+          order: 102,
+          type: 'slider',
+          min: 0,
+          max: 1,
+          step: 0.01,
+          defaultValue: 0.3,
+        },
+        {
+          key: 'texttype',
+          label: 'Language',
+          order: 103,
+          type: 'combo',
+          options: [
+            { label: 'JP', value: '1' },
+            { label: 'ZH', value: '2' },
+          ],
+          defaultValue: '2',
+        },
+        {
+          key: 'accent',
+          label: 'Accent',
+          order: 104,
+          type: 'color',
+          defaultValue: '0.2 0.5 1',
+        },
+        {
+          key: 'greeting',
+          label: 'Greeting',
+          order: 105,
+          type: 'textinput',
+          defaultValue: 'Sensei',
+        },
+      ]);
+    }
   });
 });
