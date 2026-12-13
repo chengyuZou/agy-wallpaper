@@ -1,6 +1,214 @@
-import overlayCss from './styles/overlay.css';
+import type { InjectedWallpaperState } from '../../src/cdp/types';
+import { createWallpaperPanelLauncher } from './dom/panel-launcher';
+import { createWallpaperStage } from './dom/stage';
+import { createImageRenderer } from './renderers/image-renderer';
+import type { WallpaperRenderer } from './renderers/types';
+import { createVideoRenderer } from './renderers/video-renderer';
+import { createWebRenderer } from './renderers/web-renderer';
 
-// Keeps the stylesheet bundled until DOM mount and renderer modules are added.
-export function getOverlayCss(): string {
-  return overlayCss;
+const CROSSFADE_DURATION_MS = 320;
+
+interface MountedFrame {
+  // Composite identity ("id|mediaType|entryUrl") so in-place audio/CSS updates do not reload the same wallpaper.
+  readonly key: string;
+  readonly wrapper: HTMLDivElement;
+  readonly renderer: WallpaperRenderer;
+  retireTimer: ReturnType<typeof setTimeout> | null;
 }
+
+export interface AgyWallpaperController {
+  apply(state: InjectedWallpaperState): void;
+  destroy(): void;
+}
+
+declare global {
+  interface Window {
+    __agyWallpaper?: AgyWallpaperController;
+  }
+}
+
+function createRendererForState(state: InjectedWallpaperState): WallpaperRenderer | null {
+  const wallpaper = state.wallpaper;
+  if (!wallpaper) {
+    return null;
+  }
+
+  switch (wallpaper.mediaType) {
+    case 'image':
+      return createImageRenderer(wallpaper.entryUrl);
+    case 'video':
+      return createVideoRenderer(wallpaper.entryUrl, {
+        muted: state.muted,
+        volume: state.volume,
+      });
+    case 'web':
+      return createWebRenderer(wallpaper.entryUrl);
+  }
+}
+
+export function createWallpaperController(): AgyWallpaperController {
+  const stage = createWallpaperStage();
+  const panelLauncher = createWallpaperPanelLauncher();
+  // Currently visible frame on screen.
+  let displayedFrame: MountedFrame | null = null;
+  // Next frame still loading before cross-fading in; aborted immediately if superseded.
+  let pendingFrame: MountedFrame | null = null;
+  // Frames already fading out; kept here so destroy() or a disable toggle can cancel their timers and remove them immediately.
+  const retiringFrames = new Set<MountedFrame>();
+  let transitionSequence = 0;
+
+  function disposeFrame(frame: MountedFrame): void {
+    if (frame.retireTimer !== null) {
+      clearTimeout(frame.retireTimer);
+      frame.retireTimer = null;
+    }
+
+    retiringFrames.delete(frame);
+    frame.renderer.destroy();
+    frame.wrapper.remove();
+  }
+
+  function disposeAllFrames(): void {
+    if (pendingFrame) {
+      disposeFrame(pendingFrame);
+      pendingFrame = null;
+    }
+
+    if (displayedFrame) {
+      disposeFrame(displayedFrame);
+      displayedFrame = null;
+    }
+
+    for (const frame of [...retiringFrames]) {
+      disposeFrame(frame);
+    }
+  }
+
+  function retireFrame(frame: MountedFrame): void {
+    frame.wrapper.dataset.state = 'outgoing';
+    retiringFrames.add(frame);
+
+    frame.retireTimer = setTimeout(() => {
+      disposeFrame(frame);
+    }, CROSSFADE_DURATION_MS);
+  }
+
+  function apply(state: InjectedWallpaperState): void {
+    // Keep the sidebar Wallpapers button available even when wallpaper rendering is disabled.
+    panelLauncher.syncPanelUrl(state.panelUrl);
+
+    if (!state.enabled || !state.wallpaper) {
+      transitionSequence += 1;
+      disposeAllFrames();
+      stage.unmount();
+      return;
+    }
+
+    stage.mount();
+    stage.applyVisualVars(state);
+
+    const nextKey = `${state.wallpaper.id}|${state.wallpaper.mediaType}|${state.wallpaper.entryUrl}`;
+
+    // Already loading this exact wallpaper: update audio/params in place.
+    if (pendingFrame && pendingFrame.key === nextKey) {
+      pendingFrame.renderer.update?.(state);
+      return;
+    }
+
+    // Already displaying this exact wallpaper and nothing else is pending: update in place.
+    if (!pendingFrame && displayedFrame && displayedFrame.key === nextKey) {
+      displayedFrame.renderer.update?.(state);
+      return;
+    }
+
+    // Switching back to the currently displayed wallpaper cancels any superseded pending load.
+    if (pendingFrame && displayedFrame && displayedFrame.key === nextKey) {
+      transitionSequence += 1;
+      disposeFrame(pendingFrame);
+      pendingFrame = null;
+      displayedFrame.renderer.update?.(state);
+      return;
+    }
+
+    // Abort any older pending wallpaper before starting the new load.
+    if (pendingFrame) {
+      disposeFrame(pendingFrame);
+      pendingFrame = null;
+    }
+
+    const renderer = createRendererForState(state);
+    if (!renderer) {
+      return;
+    }
+
+    const currentSequence = ++transitionSequence;
+    const wrapper = document.createElement('div');
+    wrapper.className = 'agy-wallpaper-frame';
+    wrapper.dataset.state = 'entering';
+    wrapper.appendChild(renderer.element);
+
+    stage.framesContainer.appendChild(wrapper);
+
+    const nextFrame: MountedFrame = {
+      key: nextKey,
+      wrapper,
+      renderer,
+      retireTimer: null,
+    };
+    pendingFrame = nextFrame;
+    const requestedWallpaperId = state.wallpaper.id;
+    const requestedEntryUrl = state.wallpaper.entryUrl;
+
+    void renderer.ready.then((loaded) => {
+      if (transitionSequence !== currentSequence || pendingFrame !== nextFrame) {
+        return;
+      }
+
+      if (!loaded) {
+        console.warn(
+          `[agy-wallpaper] Failed to load wallpaper "${requestedWallpaperId}" (${requestedEntryUrl}); keeping previous display.`,
+        );
+        disposeFrame(nextFrame);
+        pendingFrame = null;
+        if (!displayedFrame) {
+          stage.unmount();
+        }
+        return;
+      }
+
+      // Force style computation of opacity: 0 ("entering") before switching to "active" so cached images still crossfade.
+      void nextFrame.wrapper.offsetWidth;
+
+      requestAnimationFrame(() => {
+        if (transitionSequence !== currentSequence || pendingFrame !== nextFrame) {
+          return;
+        }
+
+        const previousDisplayed = displayedFrame;
+        pendingFrame = null;
+        displayedFrame = nextFrame;
+        nextFrame.wrapper.dataset.state = 'active';
+
+        if (previousDisplayed && previousDisplayed !== nextFrame) {
+          retireFrame(previousDisplayed);
+        }
+      });
+    });
+  }
+
+  function destroy(): void {
+    transitionSequence += 1;
+    disposeAllFrames();
+    stage.unmount();
+    panelLauncher.destroy();
+  }
+
+  return {
+    apply,
+    destroy,
+  };
+}
+
+// Clean up any previous controller instance before registering on window so re-injection never leaks listeners.
+window.__agyWallpaper?.destroy();
+window.__agyWallpaper = createWallpaperController();

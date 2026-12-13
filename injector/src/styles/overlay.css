@@ -1,7 +1,171 @@
+/* Main-window wallpaper stage and tiered Antigravity 2.0 transparency overrides.
+   Overrides inline theme tokens on <body> / <body class="dark"> by structural tier. */
+
 #agy-wallpaper-layer {
   position: fixed;
   inset: 0;
   z-index: 0;
   pointer-events: none;
   overflow: hidden;
+  user-select: none;
+}
+
+.agy-wallpaper-frames {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.agy-wallpaper-frame {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.agy-wallpaper-frame[data-state='active'] {
+  opacity: 1;
+}
+
+.agy-wallpaper-frame[data-state='outgoing'] {
+  opacity: 0;
+}
+
+.agy-wallpaper-media {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  object-fit: cover;
+  filter: none;
+  transform: none;
+  transition:
+    filter 200ms ease,
+    transform 200ms ease;
+}
+
+/* Only enable blur filter and slight overscale when blurPx > 0 so zero-blur avoids extra compositor work. */
+#agy-wallpaper-layer[data-blur='on'] .agy-wallpaper-media {
+  filter: blur(var(--agy-blur-px, 0px));
+  transform: scale(var(--agy-blur-scale, 1));
+}
+
+.agy-wallpaper-veil {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, var(--agy-darkness, 0.35));
+  transition: background-color 180ms ease;
+}
+
+#agy-wallpaper-layer[data-veil='off'] .agy-wallpaper-veil {
+  display: none;
+}
+
+/* Theme-aware translucent surface tokens derived from --agy-panel-overlay.
+   Antigravity writes solid theme tokens inline on <html>, so we override with !important
+   on body (and body.dark for dark mode) to apply full-window translucency across
+   chrome, sidebars, workspace, chat cards, composer, and in-page Settings dialogs. */
+html[data-agy-wallpaper-active='true'] body {
+  --agy-surface-fill: 248, 250, 252;
+  --agy-contrast-rgb: 15, 23, 42;
+}
+
+html[data-agy-wallpaper-active='true'] body.dark {
+  --agy-surface-fill: 14, 16, 22;
+  --agy-contrast-rgb: 255, 255, 255;
+}
+
+html[data-agy-wallpaper-active='true'] body,
+html[data-agy-wallpaper-active='true'] body.dark {
+  --agy-surface-workspace: rgba(var(--agy-surface-fill), calc(var(--agy-panel-overlay, 0.45) * 0.45));
+  --agy-surface-sidebar: rgba(var(--agy-surface-fill), calc(var(--agy-panel-overlay, 0.45) * 0.65));
+  --agy-surface-chrome: rgba(var(--agy-surface-fill), calc(var(--agy-panel-overlay, 0.45) * 0.65));
+  --agy-surface-card: rgba(var(--agy-surface-fill), calc(var(--agy-panel-overlay, 0.45) * 0.78));
+  --agy-surface-dialog: rgba(var(--agy-surface-fill), calc(var(--agy-panel-overlay, 0.45) * 0.85));
+  --agy-surface-overlay: rgba(var(--agy-surface-fill), clamp(0.62, calc(var(--agy-panel-overlay, 0.45) * 1.15), 0.9));
+
+  /* Override Antigravity 2.0 inline root tokens so Tailwind classes and custom surfaces turn translucent. */
+  --body-background: transparent !important;
+  --shell: var(--agy-surface-chrome) !important;
+  --shell-canvas: var(--agy-surface-chrome) !important;
+  --background: var(--agy-surface-workspace) !important;
+  --color-background: var(--agy-surface-workspace) !important;
+  --content: var(--agy-surface-workspace) !important;
+  --sidebar: var(--agy-surface-sidebar) !important;
+  --color-sidebar: var(--agy-surface-sidebar) !important;
+  --sidebar-secondary: rgba(var(--agy-contrast-rgb), 0.08) !important;
+  --sidebar-muted: rgba(var(--agy-contrast-rgb), 0.045) !important;
+  --card: var(--agy-surface-card) !important;
+  --color-card: var(--agy-surface-card) !important;
+  --glass: var(--agy-surface-card) !important;
+  --onyx-frame: transparent !important;
+  --onyx-well: rgba(var(--agy-contrast-rgb), 0.06) !important;
+  --onyx-raised: var(--agy-surface-card) !important;
+  --onyx-selected: rgba(var(--agy-contrast-rgb), 0.1) !important;
+  --onyx-key: rgba(var(--agy-contrast-rgb), 0.16) !important;
+}
+
+html[data-agy-wallpaper-active='true'],
+html[data-agy-wallpaper-active='true'] body {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
+html[data-agy-wallpaper-active='true'] .agy-shell,
+html[data-agy-wallpaper-active='true'] .agy-inset-shell {
+  /* Override local --shell-canvas re-declarations inside .agy-shell / .dark .agy-shell. */
+  --shell-canvas: var(--agy-surface-chrome) !important;
+}
+
+/* Keep root app shells stacked above #agy-wallpaper-layer without altering positioned children inside nested containers. */
+html[data-agy-wallpaper-active='true'] body > #root,
+html[data-agy-wallpaper-active='true'] body > #app,
+html[data-agy-wallpaper-active='true'] .agy-shell {
+  position: relative;
+  z-index: 1;
+}
+
+html[data-agy-wallpaper-active='true'] body > #root,
+html[data-agy-wallpaper-active='true'] body > #app,
+html[data-agy-wallpaper-active='true'] .agy-shell,
+html[data-agy-wallpaper-active='true'] .agy-inset-shell,
+html[data-agy-wallpaper-active='true'] .agy-sheet,
+html[data-agy-wallpaper-active='true'] .browser-hole-ancestor,
+html[data-agy-wallpaper-active='true'] .browser-hole-opaque,
+html[data-agy-wallpaper-active='true'] .browser-hole-opaque > div:not([role='dialog']),
+html[data-agy-wallpaper-active='true'] .browser-hole-ancestor > div:not([role='dialog']) {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
+/* Remove solid outer box-shadow halo around the chat composer so only the translucent card draws. */
+html[data-agy-wallpaper-active='true'] .surface-composer {
+  background-color: transparent !important;
+  box-shadow: none !important;
+}
+
+/* In-page dialogs (such as Settings) share panelOverlay translucency with subtle backdrop blur. */
+html[data-agy-wallpaper-active='true'] [role='dialog'],
+html[data-agy-wallpaper-active='true'] .agy-dialog {
+  background-color: var(--agy-surface-dialog) !important;
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+/* Small ephemeral menus and popovers stay translucent yet legible over underlying text. */
+html[data-agy-wallpaper-active='true'] [role='menu'],
+html[data-agy-wallpaper-active='true'] [role='listbox'],
+html[data-agy-wallpaper-active='true'] [role='tooltip'] {
+  background-color: var(--agy-surface-overlay) !important;
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agy-wallpaper-frame,
+  .agy-wallpaper-media,
+  .agy-wallpaper-veil {
+    transition-duration: 1ms !important;
+  }
 }
