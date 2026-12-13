@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, watch } from 'vue';
-import type { PanelWallpaperItem } from '../api/wallpapers';
-import { t } from '../i18n';
+import type { PanelWallpaperItem } from '../../api/wallpapers';
+import { t } from '../../i18n';
 
 const MENU_ESTIMATED_WIDTH = 180;
 const MENU_ESTIMATED_HEIGHT = 152;
@@ -118,4 +118,4 @@ onUnmounted(() => {
   </Teleport>
 </template>
 
-<style scoped src="../styles/wallpapers/card-menu.css" />
+<style scoped src="../../styles/wallpapers/grid/card-menu.css" />

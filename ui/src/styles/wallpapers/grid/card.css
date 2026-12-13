@@ -1,84 +1,3 @@
-.grid-section {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 12px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--bg-surface);
-}
-
-.toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.search-wrap {
-  flex: 1 1 140px;
-  min-width: 120px;
-}
-
-.import-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.path-import-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--bg-canvas);
-}
-
-.path-import-field {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.filter-tabs {
-  display: inline-flex;
-  padding: 2px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--bg-canvas);
-  gap: 2px;
-}
-
-.filter-tab {
-  height: 26px;
-  padding: 0 9px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--text-secondary);
-  cursor: pointer;
-  font-size: 12px;
-  transition:
-    background-color var(--duration-fast) var(--ease-standard),
-    color var(--duration-fast) var(--ease-standard);
-}
-
-.filter-tab:hover {
-  color: var(--text-primary);
-}
-
-.filter-tab[aria-pressed='true'] {
-  background: var(--bg-surface-strong);
-  color: var(--text-primary);
-}
-
-.wallpaper-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
-  gap: 10px;
-}
-
 .wallpaper-card {
   position: relative;
   display: flex;
@@ -95,22 +14,28 @@
   transition:
     transform var(--duration-base) var(--ease-standard),
     border-color var(--duration-base) var(--ease-standard),
-    box-shadow var(--duration-base) var(--ease-standard);
+    box-shadow var(--duration-base) var(--ease-standard),
+    opacity var(--duration-fast) var(--ease-standard);
 }
 
-.wallpaper-card:hover {
+.wallpaper-card:hover:not(.is-busy) {
   transform: translateY(-2px);
   border-color: var(--accent-border);
   box-shadow: var(--shadow-card);
 }
 
-.wallpaper-card:active {
+.wallpaper-card:active:not(.is-busy) {
   transform: translateY(0) scale(0.99);
 }
 
 .wallpaper-card[aria-pressed='true'] {
   border-color: var(--accent);
   box-shadow: 0 0 0 1px var(--accent), var(--shadow-card);
+}
+
+.wallpaper-card.is-busy {
+  cursor: progress;
+  opacity: 0.82;
 }
 
 .card-thumb {
@@ -129,7 +54,7 @@
   transition: transform var(--duration-slow) var(--ease-standard);
 }
 
-.wallpaper-card:hover .card-media {
+.wallpaper-card:hover:not(.is-busy) .card-media {
   transform: scale(1.05);
 }
 
@@ -189,41 +114,50 @@
   border-color: rgba(255, 255, 255, 0.3);
 }
 
-.rename-dialog-backdrop {
-  position: fixed;
+.card-busy-overlay {
+  position: absolute;
   inset: 0;
-  z-index: 70;
-  display: grid;
-  place-items: center;
-  padding: 16px;
-  background: rgba(8, 10, 14, 0.62);
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
-}
-
-.rename-dialog-card {
-  width: min(360px, 100%);
-  padding: 16px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-strong);
-  background: var(--bg-surface);
-  box-shadow: var(--shadow-dialog);
   display: flex;
   flex-direction: column;
-  gap: 12px;
-}
-
-.rename-dialog-title {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: rgba(10, 12, 18, 0.72);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
   color: var(--text-primary);
+  pointer-events: none;
 }
 
-.rename-dialog-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
+.card-busy-spinner {
+  width: 16px;
+  height: 16px;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: card-spin 0.75s linear infinite;
+}
+
+.card-busy-text {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+@keyframes card-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.busy-fade-enter-active,
+.busy-fade-leave-active {
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+
+.busy-fade-enter-from,
+.busy-fade-leave-to {
+  opacity: 0;
 }
 
 .card-footer {
@@ -251,7 +185,13 @@
 @media (prefers-reduced-motion: reduce) {
   .wallpaper-card,
   .card-media,
-  .filter-tab {
+  .card-menu-trigger,
+  .busy-fade-enter-active,
+  .busy-fade-leave-active {
     transition-duration: 1ms;
+  }
+
+  .card-busy-spinner {
+    animation-duration: 1.5s;
   }
 }

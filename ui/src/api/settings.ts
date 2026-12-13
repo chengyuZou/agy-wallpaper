@@ -11,12 +11,16 @@ export const settingsApi = {
     );
   },
 
-  patch(patch: SettingsPatchInput): Promise<SettingsPayload> {
-    return readRpcJson(rpcClient.api.settings.$patch({ json: patch }));
-  },
-
-  preview(patch: SettingsPatchInput): Promise<SettingsPayload> {
-    return readRpcJson(rpcClient.api.settings.preview.$post({ json: patch }));
+  patch(
+    patch: SettingsPatchInput,
+    options: { readonly preview?: boolean } = {},
+  ): Promise<SettingsPayload> {
+    return readRpcJson(
+      rpcClient.api.settings.$patch({
+        query: { preview: options.preview ? 'true' : 'false' },
+        json: patch,
+      }),
+    );
   },
 
   reset(): Promise<SettingsPayload> {

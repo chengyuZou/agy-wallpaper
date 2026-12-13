@@ -1,18 +1,20 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { Button, ConfirmDialog, TextField } from '../components';
-import { t } from '../i18n';
-import { useWallpaperStore } from '../stores/wallpaper-store';
+import { Button, ConfirmDialog, TextField } from '../../components';
+import { t } from '../../i18n';
+import { useWallpapersStore } from '../../stores/wallpapers';
 
-const store = useWallpaperStore();
+const wallpapersStore = useWallpapersStore();
 
 const renaming = ref(false);
 const renameDraft = ref('');
 const deleteDialogOpen = ref(false);
 
-const active = computed(() => store.activeWallpaper);
+const active = computed(() => wallpapersStore.activeWallpaper);
 const isLocalActive = computed(() => active.value?.source === 'local');
-const activeAction = computed(() => (active.value ? store.getItemAction(active.value.id) : null));
+const activeAction = computed(() =>
+  active.value ? wallpapersStore.getItemAction(active.value.id) : null,
+);
 
 watch(
   () => active.value?.id,
@@ -45,18 +47,19 @@ async function submitRename(): Promise<void> {
   if (!active.value) {
     return;
   }
-  const ok = await store.renameLocal(active.value.id, renameDraft.value);
+  const ok = await wallpapersStore.renameLocal(active.value.id, renameDraft.value);
   if (ok) {
     renaming.value = false;
   }
 }
 
-async function confirmDelete(): Promise<void> {
+function confirmDelete(): void {
   if (!active.value) {
     return;
   }
-  await store.deleteLocal(active.value.id);
+  const targetId = active.value.id;
   deleteDialogOpen.value = false;
+  void wallpapersStore.deleteLocal(targetId);
 }
 </script>
 
@@ -70,7 +73,7 @@ async function confirmDelete(): Promise<void> {
     <div v-if="isLocalActive && !renaming" class="inline-actions">
       <Button
         size="sm"
-        :disabled="store.isItemBusy(active.id)"
+        :disabled="wallpapersStore.isItemBusy(active.id)"
         @click="startRename"
       >
         {{ t('rename') }}
@@ -116,11 +119,10 @@ async function confirmDelete(): Promise<void> {
       :message="t('deleteDialogMessage', { title: active.title })"
       :confirm-label="t('confirmDelete')"
       :cancel-label="t('cancel')"
-      :loading="activeAction === 'deleting'"
       @confirm="confirmDelete"
       @cancel="deleteDialogOpen = false"
     />
   </div>
 </template>
 
-<style scoped src="../styles/wallpapers/inspector.css" />
+<style scoped src="../../styles/wallpapers/inspector/inspector.css" />

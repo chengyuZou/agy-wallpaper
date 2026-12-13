@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import type { PanelWallpaperItem } from '../api/wallpapers';
-import { t } from '../i18n';
+import type { PanelWallpaperItem } from '../../api/wallpapers';
+import { t } from '../../i18n';
 
 const props = defineProps<{
   wallpaper: PanelWallpaperItem | null;
@@ -76,7 +76,7 @@ const veilStyle = computed(() => ({
         />
         <video
           v-else-if="displayedWallpaper.mediaType === 'video'"
-          :src="displayedWallpaper.entryUrl"
+          :src="displayedWallpaper.mediaUrl"
           class="preview-media"
           :style="mediaStyle"
           preload="metadata"
@@ -95,7 +95,7 @@ const veilStyle = computed(() => ({
     <div v-if="incomingWallpaper" class="preview-preloader" aria-hidden="true">
       <img
         v-if="incomingWallpaper.previewUrl"
-        :key="incomingWallpaper.id"
+        :key="`img:${incomingWallpaper.id}`"
         :src="incomingWallpaper.previewUrl"
         alt=""
         @load="promoteIncoming(incomingWallpaper.id)"
@@ -103,8 +103,8 @@ const veilStyle = computed(() => ({
       />
       <video
         v-else-if="incomingWallpaper.mediaType === 'video'"
-        :key="incomingWallpaper.id"
-        :src="incomingWallpaper.entryUrl"
+        :key="`video:${incomingWallpaper.id}`"
+        :src="incomingWallpaper.mediaUrl"
         preload="metadata"
         muted
         playsinline
@@ -115,4 +115,4 @@ const veilStyle = computed(() => ({
   </div>
 </template>
 
-<style scoped src="../styles/wallpapers/preview.css" />
+<style scoped src="../../styles/wallpapers/inspector/preview.css" />

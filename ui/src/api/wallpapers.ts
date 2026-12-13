@@ -7,6 +7,9 @@ const UPLOAD_TIMEOUT_MS = 120_000;
 
 export type WallpaperListResponse = RpcJson<RpcClient['api']['wallpapers']['$get']>;
 export type PanelWallpaperItem = WallpaperListResponse['wallpapers'][number];
+export type WallpaperItemSettingsPatchInput = Parameters<
+  RpcClient['api']['wallpapers'][':id']['settings']['$patch']
+>[0]['json'];
 
 export interface BatchPathImportFailure {
   readonly sourcePath: string;
@@ -73,6 +76,30 @@ export const wallpapersApi = {
       rpcClient.api.wallpapers[':id'].$patch({
         param: { id },
         json: { title },
+      }),
+    );
+    return data.wallpaper;
+  },
+
+  async updateSettings(
+    id: string,
+    patch: WallpaperItemSettingsPatchInput,
+    options: { readonly preview?: boolean } = {},
+  ): Promise<PanelWallpaperItem> {
+    const data = await readRpcJson(
+      rpcClient.api.wallpapers[':id'].settings.$patch({
+        param: { id },
+        query: { preview: options.preview ? 'true' : 'false' },
+        json: patch,
+      }),
+    );
+    return data.wallpaper;
+  },
+
+  async resetSettings(id: string): Promise<PanelWallpaperItem> {
+    const data = await readRpcJson(
+      rpcClient.api.wallpapers[':id'].settings.reset.$post({
+        param: { id },
       }),
     );
     return data.wallpaper;

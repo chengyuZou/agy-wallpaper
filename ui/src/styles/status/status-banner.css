@@ -4,17 +4,47 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 10px 12px;
+  padding: 8px 12px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   background: var(--bg-surface);
 }
 
-.status-left {
-  display: flex;
+.status-anchor {
+  position: relative;
+  display: inline-flex;
   align-items: center;
-  gap: 10px;
-  min-width: 0;
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+  transition:
+    background 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+
+.status-pill:hover,
+.status-pill.is-open {
+  background: var(--bg-surface-hover);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.status-port {
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
 }
 
 .status-dot {
@@ -43,6 +73,31 @@
   box-shadow: 0 0 8px rgba(248, 113, 113, 0.55);
 }
 
+.global-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 40;
+  width: 280px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: rgba(20, 22, 29, 0.94);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
+}
+
+.popover-status {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
 .status-text {
   display: flex;
   flex-direction: column;
@@ -50,6 +105,7 @@
 }
 
 .status-title {
+  font-size: 12px;
   font-weight: 600;
   color: var(--text-primary);
 }
@@ -60,6 +116,28 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.popover-port-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.popover-label {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.popover-port-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.popover-port-input {
+  width: 84px;
 }
 
 .status-actions {

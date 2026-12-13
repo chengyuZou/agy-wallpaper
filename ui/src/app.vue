@@ -3,13 +3,15 @@ import { onMounted, onUnmounted, ref } from 'vue';
 import { Button } from './components';
 import { t } from './i18n';
 import StatusBanner from './status/status-banner.vue';
-import { useWallpaperStore } from './stores/wallpaper-store';
-import WallpaperGrid from './wallpapers/grid.vue';
-import WallpaperInspector from './wallpapers/inspector.vue';
+import { useSettingsStore } from './stores/settings';
+import { useWallpapersStore } from './stores/wallpapers';
+import WallpaperGrid from './wallpapers/grid/grid.vue';
+import WallpaperInspector from './wallpapers/inspector/inspector.vue';
 
 const STATUS_POLL_INTERVAL_MS = 5000;
 
-const store = useWallpaperStore();
+const settingsStore = useSettingsStore();
+const wallpapersStore = useWallpapersStore();
 const dragDepth = ref(0);
 let statusTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -49,14 +51,14 @@ function handleDrop(event: DragEvent): void {
 
   const files = event.dataTransfer?.files ? Array.from(event.dataTransfer.files) : [];
   if (files.length > 0) {
-    void store.importFiles(files);
+    void wallpapersStore.importFiles(files);
   }
 }
 
 onMounted(() => {
-  void store.initialize();
+  void wallpapersStore.initialize();
   statusTimer = setInterval(() => {
-    void store.refreshStatus();
+    void settingsStore.refreshStatus();
   }, STATUS_POLL_INTERVAL_MS);
 });
 
@@ -65,7 +67,8 @@ onUnmounted(() => {
     clearInterval(statusTimer);
     statusTimer = null;
   }
-  store.dispose();
+  wallpapersStore.dispose();
+  settingsStore.dispose();
 });
 </script>
 
@@ -79,15 +82,15 @@ onUnmounted(() => {
   >
     <StatusBanner />
 
-    <div v-if="store.errorMessage" class="alert-bar alert-error" role="alert">
-      <span>{{ store.errorMessage }}</span>
-      <Button variant="ghost" size="sm" @click="store.clearError">
+    <div v-if="settingsStore.errorMessage" class="alert-bar alert-error" role="alert">
+      <span>{{ settingsStore.errorMessage }}</span>
+      <Button variant="ghost" size="sm" @click="settingsStore.clearError">
         {{ t('dismiss') }}
       </Button>
     </div>
 
-    <div v-else-if="store.noticeMessage" class="alert-bar alert-notice" role="status">
-      <span>{{ store.noticeMessage }}</span>
+    <div v-else-if="settingsStore.noticeMessage" class="alert-bar alert-notice" role="status">
+      <span>{{ settingsStore.noticeMessage }}</span>
     </div>
 
     <div class="workspace-layout">
