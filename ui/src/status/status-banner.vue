@@ -147,52 +147,54 @@ function handleRefresh(): void {
         <span class="status-port">:{{ settingsStore.cdpStatus.cdpPort }}</span>
       </button>
 
-      <div
-        v-if="popoverOpen"
-        class="global-popover"
-        role="dialog"
-        :aria-label="t('globalSettings')"
-      >
-        <div class="popover-status">
-          <span class="status-dot" :data-state="dotState" />
-          <div class="status-text">
-            <span class="status-title">{{ statusTitle }}</span>
-            <span class="status-subtitle">{{ statusHint }}</span>
-          </div>
-        </div>
-
-        <Slider
-          :label="t('panelOverlay')"
-          :value-text="formatPercent(settingsStore.settings.panelOverlay)"
-          :model-value="settingsStore.settings.panelOverlay"
-          :min="GLOBAL_SETTINGS_LIMITS.panelOverlay.min"
-          :max="GLOBAL_SETTINGS_LIMITS.panelOverlay.max"
-          :step="0.01"
-          @update:model-value="handlePanelOverlayPreview"
-          @commit="handlePanelOverlayCommit"
-        />
-
-        <div class="popover-port-row">
-          <span class="popover-label">{{ t('cdpPort') }}</span>
-          <div class="popover-port-controls">
-            <div class="popover-port-input">
-              <TextField
-                v-model="cdpPortDraft"
-                type="number"
-                :aria-label="t('cdpPort')"
-                :min="GLOBAL_SETTINGS_LIMITS.cdpPort.min"
-                :max="GLOBAL_SETTINGS_LIMITS.cdpPort.max"
-                @enter="applyCdpPort"
-              />
+      <Transition name="popover-pop">
+        <div
+          v-if="popoverOpen"
+          class="global-popover"
+          role="dialog"
+          :aria-label="t('globalSettings')"
+        >
+          <div class="popover-status">
+            <span class="status-dot" :data-state="dotState" />
+            <div class="status-text">
+              <span class="status-title">{{ statusTitle }}</span>
+              <span class="status-subtitle">{{ statusHint }}</span>
             </div>
-            <Button size="sm" @click="applyCdpPort">{{ t('applyPort') }}</Button>
           </div>
-        </div>
 
-        <Button block :loading="settingsStore.resetting" @click="handleResetGlobalSettings">
-          {{ t('resetDefaults') }}
-        </Button>
-      </div>
+          <Slider
+            :label="t('panelOverlay')"
+            :value-text="formatPercent(settingsStore.settings.panelOverlay)"
+            :model-value="settingsStore.settings.panelOverlay"
+            :min="GLOBAL_SETTINGS_LIMITS.panelOverlay.min"
+            :max="GLOBAL_SETTINGS_LIMITS.panelOverlay.max"
+            :step="0.01"
+            @update:model-value="handlePanelOverlayPreview"
+            @commit="handlePanelOverlayCommit"
+          />
+
+          <div class="popover-port-row">
+            <span class="popover-label">{{ t('cdpPort') }}</span>
+            <div class="popover-port-controls">
+              <div class="popover-port-input">
+                <TextField
+                  v-model="cdpPortDraft"
+                  type="number"
+                  :aria-label="t('cdpPort')"
+                  :min="GLOBAL_SETTINGS_LIMITS.cdpPort.min"
+                  :max="GLOBAL_SETTINGS_LIMITS.cdpPort.max"
+                  @enter="applyCdpPort"
+                />
+              </div>
+              <Button size="sm" @click="applyCdpPort">{{ t('applyPort') }}</Button>
+            </div>
+          </div>
+
+          <Button block :loading="settingsStore.resetting" @click="handleResetGlobalSettings">
+            {{ t('resetDefaults') }}
+          </Button>
+        </div>
+      </Transition>
     </div>
 
     <div class="status-actions">

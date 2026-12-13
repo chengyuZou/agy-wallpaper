@@ -42,3 +42,35 @@
   gap: 8px;
   margin-top: 6px;
 }
+
+.dialog-fade-enter-active,
+.dialog-fade-leave-active {
+  transition: opacity 180ms var(--ease-standard);
+}
+
+.dialog-fade-enter-active .dialog-card,
+.dialog-fade-leave-active .dialog-card {
+  transition:
+    opacity 180ms var(--ease-standard),
+    transform 180ms var(--ease-standard);
+}
+
+.dialog-fade-enter-from,
+.dialog-fade-leave-to {
+  opacity: 0;
+}
+
+.dialog-fade-enter-from .dialog-card,
+.dialog-fade-leave-to .dialog-card {
+  opacity: 0;
+  transform: scale(0.95) translateY(8px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dialog-fade-enter-active,
+  .dialog-fade-leave-active,
+  .dialog-fade-enter-active .dialog-card,
+  .dialog-fade-leave-active .dialog-card {
+    transition-duration: 1ms;
+  }
+}

@@ -9,6 +9,7 @@
 
 .alert-bar {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
@@ -39,8 +40,15 @@
 }
 
 @media (min-width: 640px) {
+  .panel-root {
+    height: 100vh;
+    overflow: hidden;
+  }
+
   .workspace-layout {
     grid-template-columns: minmax(0, 1.45fr) minmax(260px, 310px);
+    align-items: stretch;
+    min-height: 0;
   }
 }
 

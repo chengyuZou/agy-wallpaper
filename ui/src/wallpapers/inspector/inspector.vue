@@ -16,8 +16,10 @@ const wallpapersStore = useWallpapersStore();
       :blur-px="wallpapersStore.activeWallpaper?.settings.blurPx ?? DEFAULT_WALLPAPER_ITEM_SETTINGS.blurPx"
     />
 
-    <ActiveWallpaperDetails />
-    <DisplayControls />
+    <div class="inspector-body">
+      <ActiveWallpaperDetails />
+      <DisplayControls />
+    </div>
   </aside>
 </template>
 

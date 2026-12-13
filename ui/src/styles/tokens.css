@@ -25,6 +25,7 @@
   --radius-lg: 14px;
   --radius-pill: 999px;
   --shadow-card: 0 6px 18px rgba(0, 0, 0, 0.32);
+  --shadow-dialog: 0 22px 54px rgba(0, 0, 0, 0.56), 0 0 0 1px rgba(255, 255, 255, 0.06);
   --shadow-focus: 0 0 0 2px rgba(93, 169, 255, 0.45);
   --ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
   --duration-fast: 140ms;
@@ -56,4 +57,27 @@ button,
 input {
   font: inherit;
   color: inherit;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.28);
 }

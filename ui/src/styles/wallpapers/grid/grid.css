@@ -10,6 +10,7 @@
 
 .toolbar {
   display: flex;
+  flex-shrink: 0;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
@@ -21,6 +22,7 @@
 }
 
 .filter-tabs {
+  position: relative;
   display: inline-flex;
   padding: 2px;
   border: 1px solid var(--border-subtle);
@@ -29,7 +31,27 @@
   gap: 2px;
 }
 
+.filter-indicator {
+  position: absolute;
+  left: 0;
+  top: 2px;
+  bottom: 2px;
+  border-radius: 4px;
+  background: var(--bg-surface-strong);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.filter-tabs.indicator-animated .filter-indicator {
+  transition:
+    transform var(--duration-base) var(--ease-standard),
+    width var(--duration-base) var(--ease-standard),
+    opacity var(--duration-fast) var(--ease-standard);
+}
+
 .filter-tab {
+  position: relative;
+  z-index: 1;
   height: 26px;
   padding: 0 9px;
   border: 0;
@@ -38,9 +60,7 @@
   color: var(--text-secondary);
   cursor: pointer;
   font-size: 12px;
-  transition:
-    background-color var(--duration-fast) var(--ease-standard),
-    color var(--duration-fast) var(--ease-standard);
+  transition: color var(--duration-fast) var(--ease-standard);
 }
 
 .filter-tab:hover {
@@ -48,7 +68,6 @@
 }
 
 .filter-tab[aria-pressed='true'] {
-  background: var(--bg-surface-strong);
   color: var(--text-primary);
 }
 
@@ -128,10 +147,36 @@
   transform: scale(0.96) translateY(-4px);
 }
 
+.grid-scroll {
+  display: flex;
+  flex-direction: column;
+}
+
+.grid-empty {
+  flex: 1 1 auto;
+}
+
 .wallpaper-grid {
+  flex: 0 0 auto;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+  align-content: start;
   gap: 10px;
+}
+
+@media (min-width: 640px) {
+  .grid-section {
+    height: 100%;
+    min-height: 0;
+  }
+
+  .grid-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    /* Small top/side inset keeps top-row card hover lift and shadows unclipped inside the scroll box. */
+    padding: 3px 4px 6px 2px;
+  }
 }
 
 .modal-backdrop {
@@ -178,11 +223,39 @@
   gap: 8px;
 }
 
+.modal-fade-enter-active,
+.modal-fade-leave-active {
+  transition: opacity 180ms var(--ease-standard);
+}
+
+.modal-fade-enter-active .modal-card,
+.modal-fade-leave-active .modal-card {
+  transition:
+    opacity 180ms var(--ease-standard),
+    transform 180ms var(--ease-standard);
+}
+
+.modal-fade-enter-from,
+.modal-fade-leave-to {
+  opacity: 0;
+}
+
+.modal-fade-enter-from .modal-card,
+.modal-fade-leave-to .modal-card {
+  opacity: 0;
+  transform: scale(0.95) translateY(8px);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .filter-tab,
+  .filter-tabs.indicator-animated .filter-indicator,
   .import-dropdown-item,
   .dropdown-pop-enter-active,
-  .dropdown-pop-leave-active {
+  .dropdown-pop-leave-active,
+  .modal-fade-enter-active,
+  .modal-fade-leave-active,
+  .modal-fade-enter-active .modal-card,
+  .modal-fade-leave-active .modal-card {
     transition-duration: 1ms;
   }
 }

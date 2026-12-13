@@ -45,27 +45,29 @@ onUnmounted(() => {
 
 <template>
   <Teleport to="body">
-    <div
-      v-if="props.open"
-      class="dialog-backdrop"
-      role="dialog"
-      aria-modal="true"
-      :aria-label="props.title"
-      @click.self="!props.loading && emit('cancel')"
-    >
-      <div class="dialog-card">
-        <h3 class="dialog-title">{{ props.title }}</h3>
-        <p class="dialog-message">{{ props.message }}</p>
-        <div class="dialog-actions">
-          <Button variant="ghost" :disabled="props.loading" @click="emit('cancel')">
-            {{ props.cancelLabel }}
-          </Button>
-          <Button variant="danger" :loading="props.loading" @click="emit('confirm')">
-            {{ props.confirmLabel }}
-          </Button>
+    <Transition name="dialog-fade">
+      <div
+        v-if="props.open"
+        class="dialog-backdrop"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="props.title"
+        @click.self="!props.loading && emit('cancel')"
+      >
+        <div class="dialog-card">
+          <h3 class="dialog-title">{{ props.title }}</h3>
+          <p class="dialog-message">{{ props.message }}</p>
+          <div class="dialog-actions">
+            <Button variant="ghost" :disabled="props.loading" @click="emit('cancel')">
+              {{ props.cancelLabel }}
+            </Button>
+            <Button variant="danger" :loading="props.loading" @click="emit('confirm')">
+              {{ props.confirmLabel }}
+            </Button>
+          </div>
         </div>
       </div>
-    </div>
+    </Transition>
   </Teleport>
 </template>
 

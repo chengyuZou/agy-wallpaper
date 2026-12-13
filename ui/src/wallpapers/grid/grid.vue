@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { LOCAL_MEDIA_EXTENSION_LIST } from '../../../../src/wallpapers/local/media-extensions';
 import type { PanelWallpaperItem } from '../../api/wallpapers';
 import { Button, ConfirmDialog, EmptyState, TextField } from '../../components';
-import { t } from '../../i18n';
+import { currentLocale, t } from '../../i18n';
 import { useSettingsStore } from '../../stores/settings';
 import { useWallpapersStore } from '../../stores/wallpapers';
 import CardMenu from './card-menu.vue';
@@ -21,6 +21,12 @@ const fileInputRef = ref<HTMLInputElement | null>(null);
 const importMenuAnchorRef = ref<HTMLElement | null>(null);
 const importMenuOpen = ref(false);
 const sourceFilter = ref<SourceFilter>('all');
+const filterTabsRef = ref<HTMLElement | null>(null);
+const filterButtonRefs = new Map<SourceFilter, HTMLButtonElement>();
+const filterIndicatorLeft = ref(0);
+const filterIndicatorWidth = ref(0);
+const filterIndicatorReady = ref(false);
+let filterResizeObserver: ResizeObserver | null = null;
 const searchQuery = ref('');
 const folderDialogOpen = ref(false);
 const folderPathInput = ref('');
@@ -117,7 +123,58 @@ watch(
   },
 );
 
+function setFilterButtonRef(filter: SourceFilter, target: unknown): void {
+  if (target instanceof HTMLButtonElement) {
+    filterButtonRefs.set(filter, target);
+  } else {
+    filterButtonRefs.delete(filter);
+  }
+}
+
+function syncFilterIndicator(): void {
+  const activeButton = filterButtonRefs.get(sourceFilter.value);
+  if (!activeButton) {
+    return;
+  }
+  filterIndicatorLeft.value = activeButton.offsetLeft;
+  filterIndicatorWidth.value = activeButton.offsetWidth;
+}
+
+const filterIndicatorStyle = computed(() => ({
+  transform: `translateX(${filterIndicatorLeft.value}px)`,
+  width: `${filterIndicatorWidth.value}px`,
+  opacity: filterIndicatorWidth.value > 0 ? 1 : 0,
+}));
+
+watch(
+  [
+    sourceFilter,
+    currentLocale,
+    () => wallpapersStore.wallpapers.length,
+    () => wallpapersStore.steamCount,
+    () => wallpapersStore.localCount,
+  ],
+  () => {
+    void nextTick(() => {
+      syncFilterIndicator();
+    });
+  },
+  { flush: 'post' },
+);
+
 onMounted(() => {
+  syncFilterIndicator();
+  requestAnimationFrame(() => {
+    filterIndicatorReady.value = true;
+  });
+
+  if (typeof ResizeObserver !== 'undefined' && filterTabsRef.value) {
+    filterResizeObserver = new ResizeObserver(() => {
+      syncFilterIndicator();
+    });
+    filterResizeObserver.observe(filterTabsRef.value);
+  }
+
   if (typeof IntersectionObserver !== 'undefined') {
     videoObserver = new IntersectionObserver(
       (entries) => {
@@ -142,6 +199,9 @@ onBeforeUnmount(() => {
   window.removeEventListener('pointerdown', handleImportMenuOutsidePointer);
   window.removeEventListener('keydown', handleImportMenuKeydown);
   window.removeEventListener('keydown', handleModalKeydown);
+  filterResizeObserver?.disconnect();
+  filterResizeObserver = null;
+  filterButtonRefs.clear();
   videoObserver?.disconnect();
   videoObserver = null;
   observedVideoCards.clear();
@@ -284,8 +344,15 @@ function confirmCardDelete(): void {
         />
       </div>
 
-      <div class="filter-tabs" role="group">
+      <div
+        ref="filterTabsRef"
+        class="filter-tabs"
+        :class="{ 'indicator-animated': filterIndicatorReady }"
+        role="group"
+      >
+        <span class="filter-indicator" :style="filterIndicatorStyle" aria-hidden="true" />
         <button
+          :ref="(el) => setFilterButtonRef('all', el)"
           type="button"
           class="filter-tab"
           :aria-pressed="sourceFilter === 'all'"
@@ -294,6 +361,7 @@ function confirmCardDelete(): void {
           {{ t('filterAll') }} ({{ wallpapersStore.wallpapers.length }})
         </button>
         <button
+          :ref="(el) => setFilterButtonRef('steam', el)"
           type="button"
           class="filter-tab"
           :aria-pressed="sourceFilter === 'steam'"
@@ -302,6 +370,7 @@ function confirmCardDelete(): void {
           {{ t('filterSteam') }} ({{ wallpapersStore.steamCount }})
         </button>
         <button
+          :ref="(el) => setFilterButtonRef('local', el)"
           type="button"
           class="filter-tab"
           :aria-pressed="sourceFilter === 'local'"
@@ -358,36 +427,40 @@ function confirmCardDelete(): void {
       />
     </div>
 
-    <EmptyState
-      v-if="isLoading && wallpapersStore.wallpapers.length === 0"
-      :title="t('scanning')"
-    />
-
-    <EmptyState
-      v-else-if="filteredWallpapers.length === 0"
-      :title="wallpapersStore.wallpapers.length === 0 ? t('emptyLibraryTitle') : t('emptyFilterTitle')"
-      :description="wallpapersStore.wallpapers.length === 0 ? t('emptyLibraryDesc') : t('emptyFilterDesc')"
-    />
-
-    <div v-else class="wallpaper-grid">
-      <WallpaperCard
-        v-for="item in filteredWallpapers"
-        :key="item.id"
-        :ref="
-          (instance) => {
-            const needsVideoObserver = !item.previewUrl && item.mediaType === 'video';
-            registerVideoCardEl(item.id, needsVideoObserver ? instance : null);
-          }
-        "
-        :item="item"
-        :active="settingsStore.settings.activeWallpaperId === item.id && settingsStore.settings.enabled"
-        :menu-open="menuItem?.id === item.id"
-        :show-video-fallback="visibleVideoIds.has(item.id)"
-        :busy-action="wallpapersStore.getItemAction(item.id)"
-        @activate="settingsStore.activateWallpaper"
-        @open-context-menu="openMenuAtPointer"
-        @open-button-menu="openMenuAtButton"
+    <div class="grid-scroll">
+      <EmptyState
+        v-if="isLoading && wallpapersStore.wallpapers.length === 0"
+        class="grid-empty"
+        :title="t('scanning')"
       />
+
+      <EmptyState
+        v-else-if="filteredWallpapers.length === 0"
+        class="grid-empty"
+        :title="wallpapersStore.wallpapers.length === 0 ? t('emptyLibraryTitle') : t('emptyFilterTitle')"
+        :description="wallpapersStore.wallpapers.length === 0 ? t('emptyLibraryDesc') : t('emptyFilterDesc')"
+      />
+
+      <div v-else class="wallpaper-grid">
+        <WallpaperCard
+          v-for="item in filteredWallpapers"
+          :key="item.id"
+          :ref="
+            (instance) => {
+              const needsVideoObserver = !item.previewUrl && item.mediaType === 'video';
+              registerVideoCardEl(item.id, needsVideoObserver ? instance : null);
+            }
+          "
+          :item="item"
+          :active="settingsStore.settings.activeWallpaperId === item.id && settingsStore.settings.enabled"
+          :menu-open="menuItem?.id === item.id"
+          :show-video-fallback="visibleVideoIds.has(item.id)"
+          :busy-action="wallpapersStore.getItemAction(item.id)"
+          @activate="settingsStore.activateWallpaper"
+          @open-context-menu="openMenuAtPointer"
+          @open-button-menu="openMenuAtButton"
+        />
+      </div>
     </div>
 
     <CardMenu
@@ -402,73 +475,77 @@ function confirmCardDelete(): void {
     />
 
     <Teleport to="body">
-      <div
-        v-if="folderDialogOpen"
-        class="modal-backdrop"
-        role="dialog"
-        aria-modal="true"
-        :aria-label="t('importFolderDialogTitle')"
-        @click.self="closeFolderImportDialog"
-        @keydown.esc="closeFolderImportDialog"
-      >
-        <form class="modal-card" @submit.prevent="submitFolderImport">
-          <h3 class="modal-title">{{ t('importFolderDialogTitle') }}</h3>
-          <p class="modal-desc">{{ t('importFolderDialogDesc') }}</p>
-          <TextField
-            v-model="folderPathInput"
-            :placeholder="t('importFolderPlaceholder')"
-            :disabled="isImporting"
-          />
-          <div class="modal-actions">
-            <Button
-              variant="ghost"
+      <Transition name="modal-fade">
+        <div
+          v-if="folderDialogOpen"
+          class="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          :aria-label="t('importFolderDialogTitle')"
+          @click.self="closeFolderImportDialog"
+          @keydown.esc="closeFolderImportDialog"
+        >
+          <form class="modal-card" @submit.prevent="submitFolderImport">
+            <h3 class="modal-title">{{ t('importFolderDialogTitle') }}</h3>
+            <p class="modal-desc">{{ t('importFolderDialogDesc') }}</p>
+            <TextField
+              v-model="folderPathInput"
+              :placeholder="t('importFolderPlaceholder')"
               :disabled="isImporting"
-              @click="closeFolderImportDialog"
-            >
-              {{ t('cancel') }}
-            </Button>
-            <Button
-              type="submit"
-              variant="primary"
-              :loading="isImporting"
-            >
-              {{ t('importPathSubmit') }}
-            </Button>
-          </div>
-        </form>
-      </div>
+            />
+            <div class="modal-actions">
+              <Button
+                variant="ghost"
+                :disabled="isImporting"
+                @click="closeFolderImportDialog"
+              >
+                {{ t('cancel') }}
+              </Button>
+              <Button
+                type="submit"
+                variant="primary"
+                :loading="isImporting"
+              >
+                {{ t('importPathSubmit') }}
+              </Button>
+            </div>
+          </form>
+        </div>
+      </Transition>
     </Teleport>
 
     <Teleport to="body">
-      <div
-        v-if="renameTarget"
-        class="modal-backdrop"
-        role="dialog"
-        aria-modal="true"
-        :aria-label="t('renameDialogTitle')"
-        @click.self="renameTarget = null"
-        @keydown.esc="renameTarget = null"
-      >
-        <form class="modal-card" @submit.prevent="submitCardRename">
-          <h3 class="modal-title">{{ t('renameDialogTitle') }}</h3>
-          <TextField
-            v-model="renameDraft"
-            :placeholder="t('renamePlaceholder')"
-          />
-          <div class="modal-actions">
-            <Button variant="ghost" @click="renameTarget = null">
-              {{ t('cancel') }}
-            </Button>
-            <Button
-              type="submit"
-              variant="primary"
-              :disabled="renameDraft.trim().length === 0"
-            >
-              {{ t('save') }}
-            </Button>
-          </div>
-        </form>
-      </div>
+      <Transition name="modal-fade">
+        <div
+          v-if="renameTarget"
+          class="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          :aria-label="t('renameDialogTitle')"
+          @click.self="renameTarget = null"
+          @keydown.esc="renameTarget = null"
+        >
+          <form class="modal-card" @submit.prevent="submitCardRename">
+            <h3 class="modal-title">{{ t('renameDialogTitle') }}</h3>
+            <TextField
+              v-model="renameDraft"
+              :placeholder="t('renamePlaceholder')"
+            />
+            <div class="modal-actions">
+              <Button variant="ghost" @click="renameTarget = null">
+                {{ t('cancel') }}
+              </Button>
+              <Button
+                type="submit"
+                variant="primary"
+                :disabled="renameDraft.trim().length === 0"
+              >
+                {{ t('save') }}
+              </Button>
+            </div>
+          </form>
+        </div>
+      </Transition>
     </Teleport>
 
     <ConfirmDialog
