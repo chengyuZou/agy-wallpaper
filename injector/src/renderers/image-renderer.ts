@@ -3,7 +3,7 @@ import type { ElementReadyHandle, WallpaperRenderer } from './types';
 
 const IMAGE_READY_TIMEOUT_MS = 5000;
 
-export function createImageRenderer(entryUrl: string): WallpaperRenderer {
+export function createImageRenderer(mediaUrl: string): WallpaperRenderer {
   const image = document.createElement('img');
   image.className = 'agy-wallpaper-media';
   image.alt = '';
@@ -13,7 +13,7 @@ export function createImageRenderer(entryUrl: string): WallpaperRenderer {
   let destroyed = false;
   let fallbackWaiter: ElementReadyHandle | null = null;
 
-  image.src = entryUrl;
+  image.src = mediaUrl;
 
   let ready: Promise<boolean>;
   if (typeof image.decode === 'function') {

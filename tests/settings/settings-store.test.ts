@@ -3,9 +3,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  DEFAULT_WALLPAPER_SETTINGS,
+  DEFAULT_GLOBAL_SETTINGS,
   createSettingsStore,
-  sanitizeSettingsPatch,
+  sanitizeGlobalSettingsPatch,
 } from '../../src/settings/index.js';
 
 const tempDirs: string[] = [];
@@ -27,31 +27,26 @@ afterEach(async () => {
   }
 });
 
-describe('sanitizeSettingsPatch', () => {
-  it('clamps numeric bounds and ignores invalid types or ports', () => {
-    const patch = sanitizeSettingsPatch({
+describe('sanitizeGlobalSettingsPatch', () => {
+  it('clamps numeric bounds, ignores unknown fields, and rejects invalid ports', () => {
+    const patch = sanitizeGlobalSettingsPatch({
       enabled: false,
       activeWallpaperId: '  steam:1001  ',
-      darkness: 1.8,
       panelOverlay: 0.99,
-      blurPx: 40,
-      muted: false,
-      volume: -0.5,
       cdpPort: 80,
+      // Legacy per-wallpaper fields in Phase 1 settings.json must be ignored cleanly.
+      darkness: 0.8,
+      blurPx: 12,
     });
 
     expect(patch).toEqual({
       enabled: false,
       activeWallpaperId: 'steam:1001',
-      darkness: 1,
       panelOverlay: 0.85,
-      blurPx: 20,
-      muted: false,
-      volume: 0,
     });
 
-    expect(sanitizeSettingsPatch({ cdpPort: 9223.5, activeWallpaperId: '   ' })).toEqual({});
-    expect(sanitizeSettingsPatch({ cdpPort: 9223, activeWallpaperId: null })).toEqual({
+    expect(sanitizeGlobalSettingsPatch({ cdpPort: 9223.5, activeWallpaperId: '   ' })).toEqual({});
+    expect(sanitizeGlobalSettingsPatch({ cdpPort: 9223, activeWallpaperId: null })).toEqual({
       cdpPort: 9223,
       activeWallpaperId: null,
     });
@@ -65,19 +60,19 @@ describe('createSettingsStore', () => {
     const store = createSettingsStore(filePath);
 
     const initial = await store.load();
-    expect(initial).toEqual(DEFAULT_WALLPAPER_SETTINGS);
+    expect(initial).toEqual(DEFAULT_GLOBAL_SETTINGS);
 
     const updated = await store.update({
       activeWallpaperId: 'local:witch',
-      darkness: 0.6,
-      blurPx: 8,
+      panelOverlay: 0.6,
+      cdpPort: 9223,
     });
 
     expect(updated).toEqual({
-      ...DEFAULT_WALLPAPER_SETTINGS,
+      ...DEFAULT_GLOBAL_SETTINGS,
       activeWallpaperId: 'local:witch',
-      darkness: 0.6,
-      blurPx: 8,
+      panelOverlay: 0.6,
+      cdpPort: 9223,
     });
 
     const reloaded = await store.load();
@@ -87,7 +82,7 @@ describe('createSettingsStore', () => {
     expect(savedJson).toEqual(updated);
 
     const resetResult = await store.reset();
-    expect(resetResult).toEqual(DEFAULT_WALLPAPER_SETTINGS);
+    expect(resetResult).toEqual(DEFAULT_GLOBAL_SETTINGS);
   });
 
   it('warns and falls back to defaults when settings.json is corrupted', async () => {
@@ -99,7 +94,7 @@ describe('createSettingsStore', () => {
     const store = createSettingsStore(filePath);
     const loaded = await store.load();
 
-    expect(loaded).toEqual(DEFAULT_WALLPAPER_SETTINGS);
+    expect(loaded).toEqual(DEFAULT_GLOBAL_SETTINGS);
     expect(warnSpy).toHaveBeenCalledTimes(1);
   });
 
@@ -109,15 +104,15 @@ describe('createSettingsStore', () => {
     const store = createSettingsStore(filePath);
 
     await Promise.all([
-      store.update({ darkness: 0.7 }),
-      store.update({ blurPx: 12 }),
-      store.update({ muted: false, volume: 0.8 }),
+      store.update({ enabled: false }),
+      store.update({ panelOverlay: 0.7 }),
+      store.update({ activeWallpaperId: 'steam:123', cdpPort: 9333 }),
     ]);
 
     const finalSettings = await store.load();
-    expect(finalSettings.darkness).toBe(0.7);
-    expect(finalSettings.blurPx).toBe(12);
-    expect(finalSettings.muted).toBe(false);
-    expect(finalSettings.volume).toBe(0.8);
+    expect(finalSettings.enabled).toBe(false);
+    expect(finalSettings.panelOverlay).toBe(0.7);
+    expect(finalSettings.activeWallpaperId).toBe('steam:123');
+    expect(finalSettings.cdpPort).toBe(9333);
   });
 });

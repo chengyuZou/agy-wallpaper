@@ -1,6 +1,6 @@
-import type { InjectedWallpaperState } from '../../../src/cdp/types';
+import type { WallpaperItemSettings } from '../../../src/wallpapers/settings/types';
 
-export type WallpaperAudioState = Pick<InjectedWallpaperState, 'muted' | 'volume'>;
+export type WallpaperAudioState = Pick<WallpaperItemSettings, 'muted' | 'volume'>;
 
 export interface WallpaperRenderer {
   readonly element: HTMLElement;

@@ -4,7 +4,7 @@ import type { WallpaperAudioState, WallpaperRenderer } from './types';
 const VIDEO_READY_TIMEOUT_MS = 5000;
 
 export function createVideoRenderer(
-  entryUrl: string,
+  mediaUrl: string,
   initialState: WallpaperAudioState,
 ): WallpaperRenderer {
   const video = document.createElement('video');
@@ -51,7 +51,7 @@ export function createVideoRenderer(
 
   const readyHandle = waitForElementReady(video, ['loadeddata', 'canplay'], VIDEO_READY_TIMEOUT_MS);
 
-  video.src = entryUrl;
+  video.src = mediaUrl;
   tryPlay();
 
   return {

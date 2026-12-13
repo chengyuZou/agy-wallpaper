@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  DEFAULT_WALLPAPER_ITEM_SETTINGS,
   WALLPAPER_ENGINE_APP_ID,
   createWallpaperCollection,
 } from '../../src/wallpapers/index.js';
@@ -60,9 +61,27 @@ describe('createWallpaperCollection', () => {
 
     const foundSteam = await collection.findWallpaperById('steam:8888');
     expect(foundSteam?.title).toBe('Loop Video');
+    expect(foundSteam?.settings).toEqual(DEFAULT_WALLPAPER_ITEM_SETTINGS);
 
     const foundLocal = await collection.findWallpaperById(imported.id);
     expect(foundLocal?.title).toBe('Witch');
+    expect(foundLocal?.settings).toEqual(DEFAULT_WALLPAPER_ITEM_SETTINGS);
+
+    // Per-wallpaper settings update independently for Steam and local wallpapers.
+    const customizedSteam = await collection.updateWallpaperSettings('steam:8888', {
+      darkness: 0.2,
+      muted: false,
+      volume: 0.8,
+    });
+    expect(customizedSteam.settings.darkness).toBe(0.2);
+    expect(customizedSteam.settings.muted).toBe(false);
+    expect((await collection.findWallpaperById('steam:8888'))?.settings.darkness).toBe(0.2);
+    expect((await collection.findWallpaperById(imported.id))?.settings).toEqual(
+      DEFAULT_WALLPAPER_ITEM_SETTINGS,
+    );
+
+    const resetSteam = await collection.resetWallpaperSettings('steam:8888');
+    expect(resetSteam.settings).toEqual(DEFAULT_WALLPAPER_ITEM_SETTINGS);
 
     await expect(collection.renameLocalWallpaper('steam:8888', 'Hacked')).rejects.toThrow(
       'Cannot rename read-only wallpaper',

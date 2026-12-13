@@ -9,7 +9,7 @@ import { createWebRenderer } from './renderers/web-renderer';
 const CROSSFADE_DURATION_MS = 320;
 
 interface MountedFrame {
-  // Composite identity ("id|mediaType|entryUrl") so in-place audio/CSS updates do not reload the same wallpaper.
+  // Composite identity ("id|mediaType|mediaUrl") so in-place audio/CSS updates do not reload the same wallpaper.
   readonly key: string;
   readonly wrapper: HTMLDivElement;
   readonly renderer: WallpaperRenderer;
@@ -35,14 +35,11 @@ function createRendererForState(state: InjectedWallpaperState): WallpaperRendere
 
   switch (wallpaper.mediaType) {
     case 'image':
-      return createImageRenderer(wallpaper.entryUrl);
+      return createImageRenderer(wallpaper.mediaUrl);
     case 'video':
-      return createVideoRenderer(wallpaper.entryUrl, {
-        muted: state.muted,
-        volume: state.volume,
-      });
+      return createVideoRenderer(wallpaper.mediaUrl, wallpaper.settings);
     case 'web':
-      return createWebRenderer(wallpaper.entryUrl);
+      return createWebRenderer(wallpaper.mediaUrl);
   }
 }
 
@@ -105,19 +102,19 @@ export function createWallpaperController(): AgyWallpaperController {
     }
 
     stage.mount();
-    stage.applyVisualVars(state);
+    stage.applyVisualVars(state.panelOverlay, state.wallpaper.settings);
 
-    const nextKey = `${state.wallpaper.id}|${state.wallpaper.mediaType}|${state.wallpaper.entryUrl}`;
+    const nextKey = `${state.wallpaper.id}|${state.wallpaper.mediaType}|${state.wallpaper.mediaUrl}`;
 
     // Already loading this exact wallpaper: update audio/params in place.
     if (pendingFrame && pendingFrame.key === nextKey) {
-      pendingFrame.renderer.update?.(state);
+      pendingFrame.renderer.update?.(state.wallpaper.settings);
       return;
     }
 
     // Already displaying this exact wallpaper and nothing else is pending: update in place.
     if (!pendingFrame && displayedFrame && displayedFrame.key === nextKey) {
-      displayedFrame.renderer.update?.(state);
+      displayedFrame.renderer.update?.(state.wallpaper.settings);
       return;
     }
 
@@ -126,7 +123,7 @@ export function createWallpaperController(): AgyWallpaperController {
       transitionSequence += 1;
       disposeFrame(pendingFrame);
       pendingFrame = null;
-      displayedFrame.renderer.update?.(state);
+      displayedFrame.renderer.update?.(state.wallpaper.settings);
       return;
     }
 
@@ -157,7 +154,7 @@ export function createWallpaperController(): AgyWallpaperController {
     };
     pendingFrame = nextFrame;
     const requestedWallpaperId = state.wallpaper.id;
-    const requestedEntryUrl = state.wallpaper.entryUrl;
+    const requestedMediaUrl = state.wallpaper.mediaUrl;
 
     void renderer.ready.then((loaded) => {
       if (transitionSequence !== currentSequence || pendingFrame !== nextFrame) {
@@ -166,7 +163,7 @@ export function createWallpaperController(): AgyWallpaperController {
 
       if (!loaded) {
         console.warn(
-          `[agy-wallpaper] Failed to load wallpaper "${requestedWallpaperId}" (${requestedEntryUrl}); keeping previous display.`,
+          `[agy-wallpaper] Failed to load wallpaper "${requestedWallpaperId}" (${requestedMediaUrl}); keeping previous display.`,
         );
         disposeFrame(nextFrame);
         pendingFrame = null;

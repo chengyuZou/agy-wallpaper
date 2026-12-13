@@ -3,7 +3,7 @@ import type { WallpaperRenderer } from './types';
 
 const WEB_READY_TIMEOUT_MS = 3000;
 
-export function createWebRenderer(entryUrl: string): WallpaperRenderer {
+export function createWebRenderer(mediaUrl: string): WallpaperRenderer {
   const frame = document.createElement('iframe');
   frame.className = 'agy-wallpaper-media';
   frame.setAttribute('frameborder', '0');
@@ -14,7 +14,7 @@ export function createWebRenderer(entryUrl: string): WallpaperRenderer {
   let destroyed = false;
   const readyHandle = waitForElementReady(frame, ['load'], WEB_READY_TIMEOUT_MS);
 
-  frame.src = entryUrl;
+  frame.src = mediaUrl;
 
   return {
     element: frame,

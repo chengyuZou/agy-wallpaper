@@ -1,4 +1,4 @@
-import type { InjectedWallpaperState } from '../../../src/cdp/types';
+import type { WallpaperItemSettings } from '../../../src/wallpapers/settings/types';
 import overlayCss from '../styles/overlay.css';
 
 const STYLE_ELEMENT_ID = 'agy-wallpaper-style';
@@ -8,7 +8,10 @@ const ACTIVE_DATA_ATTR = 'agyWallpaperActive';
 export interface WallpaperStage {
   readonly framesContainer: HTMLDivElement;
   mount(): void;
-  applyVisualVars(state: InjectedWallpaperState): void;
+  applyVisualVars(
+    panelOverlay: number,
+    wallpaperSettings: Pick<WallpaperItemSettings, 'darkness' | 'blurPx'>,
+  ): void;
   unmount(): void;
 }
 
@@ -66,19 +69,22 @@ export function createWallpaperStage(): WallpaperStage {
     document.documentElement.dataset[ACTIVE_DATA_ATTR] = 'true';
   }
 
-  function applyVisualVars(state: InjectedWallpaperState): void {
+  function applyVisualVars(
+    panelOverlay: number,
+    wallpaperSettings: Pick<WallpaperItemSettings, 'darkness' | 'blurPx'>,
+  ): void {
     const rootStyle = document.documentElement.style;
-    const blurScale = 1 + state.blurPx / 100;
+    const blurScale = 1 + wallpaperSettings.blurPx / 100;
 
-    rootStyle.setProperty('--agy-darkness', String(state.darkness));
-    rootStyle.setProperty('--agy-panel-overlay', String(state.panelOverlay));
-    rootStyle.setProperty('--agy-blur-px', `${state.blurPx}px`);
+    rootStyle.setProperty('--agy-darkness', String(wallpaperSettings.darkness));
+    rootStyle.setProperty('--agy-panel-overlay', String(panelOverlay));
+    rootStyle.setProperty('--agy-blur-px', `${wallpaperSettings.blurPx}px`);
     rootStyle.setProperty('--agy-blur-scale', String(blurScale));
 
     // Toggle off blur filter/transform and darkening veil when set to 0 so Chromium avoids idle compositor layers.
     if (layerElement) {
-      layerElement.dataset.blur = state.blurPx > 0 ? 'on' : 'off';
-      layerElement.dataset.veil = state.darkness > 0 ? 'on' : 'off';
+      layerElement.dataset.blur = wallpaperSettings.blurPx > 0 ? 'on' : 'off';
+      layerElement.dataset.veil = wallpaperSettings.darkness > 0 ? 'on' : 'off';
     }
   }
 

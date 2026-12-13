@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { CdpStatus } from '../../src/cdp/index.js';
+import type { CdpStatus, PreviewWallpaperSettingsOverride } from '../../src/cdp/index.js';
 import { SidecarAlreadyRunningError, startSidecar } from '../../src/main.js';
 import type { SidecarRuntime } from '../../src/main.js';
 import {
@@ -15,12 +15,14 @@ import {
   startWallpaperServer,
 } from '../../src/server/index.js';
 import type { WallpaperServer } from '../../src/server/index.js';
-import { DEFAULT_WALLPAPER_SETTINGS, createSettingsStore } from '../../src/settings/index.js';
-import type { WallpaperSettings } from '../../src/settings/index.js';
+import { DEFAULT_GLOBAL_SETTINGS, createSettingsStore } from '../../src/settings/index.js';
+import type { GlobalSettings } from '../../src/settings/index.js';
 import {
+  DEFAULT_WALLPAPER_ITEM_SETTINGS,
   PROJECT_JSON_FILE_NAME,
   createWallpaperCollection,
 } from '../../src/wallpapers/index.js';
+import type { WallpaperItemSettings } from '../../src/wallpapers/index.js';
 
 const tempDirs: string[] = [];
 const runningServers: WallpaperServer[] = [];
@@ -104,7 +106,10 @@ describe('startWallpaperServer', () => {
       JSON.stringify({ title: 'Clock', type: 'web', file: 'index.html' }),
     );
 
-    const syncedSettings: WallpaperSettings[] = [];
+    const syncedPayloads: Array<{
+      settings: GlobalSettings;
+      previewWallpaperSettings?: PreviewWallpaperSettingsOverride | undefined;
+    }> = [];
     const updatedPorts: number[] = [];
     const cdpStatus: CdpStatus = {
       state: 'connected',
@@ -121,8 +126,8 @@ describe('startWallpaperServer', () => {
       }),
       settingsStore: createSettingsStore(settingsFilePath),
       getCdpStatus: () => cdpStatus,
-      syncToWindows: async (settings) => {
-        syncedSettings.push(settings);
+      syncToWindows: async (settings, previewWallpaperSettings) => {
+        syncedPayloads.push({ settings, previewWallpaperSettings });
       },
       updateCdpPort: async (nextPort) => {
         updatedPorts.push(nextPort);
@@ -149,11 +154,17 @@ describe('startWallpaperServer', () => {
     });
     expect(batchImportRes.status).toBe(200);
     const batchJson = (await batchImportRes.json()) as {
-      imported: Array<{ id: string; mediaType: string; entryUrl: string }>;
+      imported: Array<{
+        id: string;
+        mediaType: string;
+        mediaUrl: string;
+        settings: WallpaperItemSettings;
+      }>;
       failed: unknown[];
     };
     expect(batchJson.failed).toEqual([]);
     expect(batchJson.imported).toHaveLength(2);
+    expect(batchJson.imported[0]?.settings).toEqual(DEFAULT_WALLPAPER_ITEM_SETTINGS);
 
     const uploadRes = await fetch(`${server.baseUrl}/api/wallpapers/import`, {
       method: 'POST',
@@ -201,26 +212,26 @@ describe('startWallpaperServer', () => {
     const webItem = batchJson.imported.find((item) => item.mediaType === 'web')!;
 
     // 3. Media 200, 304 ETag, 206 Range, 416 invalid Range, and web sub-file.
-    const fullMediaRes = await fetch(`${server.baseUrl}${videoItem.entryUrl}`);
+    const fullMediaRes = await fetch(`${server.baseUrl}${videoItem.mediaUrl}`);
     expect(fullMediaRes.status).toBe(200);
     expect(fullMediaRes.headers.get('cache-control')).toBe('no-cache');
     expect(await fullMediaRes.text()).toBe('0123456789abcdef');
     const etag = fullMediaRes.headers.get('etag')!;
     expect(etag).toBeTruthy();
 
-    const notModifiedRes = await fetch(`${server.baseUrl}${videoItem.entryUrl}`, {
+    const notModifiedRes = await fetch(`${server.baseUrl}${videoItem.mediaUrl}`, {
       headers: { 'If-None-Match': etag },
     });
     expect(notModifiedRes.status).toBe(304);
 
-    const rangeRes = await fetch(`${server.baseUrl}${videoItem.entryUrl}`, {
+    const rangeRes = await fetch(`${server.baseUrl}${videoItem.mediaUrl}`, {
       headers: { Range: 'bytes=4-9' },
     });
     expect(rangeRes.status).toBe(206);
     expect(rangeRes.headers.get('content-range')).toBe('bytes 4-9/16');
     expect(await rangeRes.text()).toBe('456789');
 
-    const badRangeRes = await fetch(`${server.baseUrl}${videoItem.entryUrl}`, {
+    const badRangeRes = await fetch(`${server.baseUrl}${videoItem.mediaUrl}`, {
       headers: { Range: 'bytes=99-120' },
     });
     expect(badRangeRes.status).toBe(416);
@@ -251,27 +262,87 @@ describe('startWallpaperServer', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         activeWallpaperId: videoItem.id,
-        darkness: 0.7,
+        panelOverlay: 0.7,
         cdpPort: 9223,
       }),
     });
     expect(patchRes.status).toBe(200);
     expect(updatedPorts).toEqual([9223]);
-    expect(syncedSettings[0]?.activeWallpaperId).toBe(videoItem.id);
+    expect(syncedPayloads[0]?.settings.activeWallpaperId).toBe(videoItem.id);
 
-    // Live slider preview pushes to windows without persisting to settings.json.
-    const previewSettingsRes = await fetch(`${server.baseUrl}/api/settings/preview`, {
-      method: 'POST',
+    // Live global panelOverlay preview pushes to windows without persisting to settings.json.
+    const previewGlobalRes = await fetch(`${server.baseUrl}/api/settings?preview=true`, {
+      method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ darkness: 0.25 }),
+      body: JSON.stringify({ panelOverlay: 0.25 }),
     });
-    expect(previewSettingsRes.status).toBe(200);
-    expect(syncedSettings.at(-1)?.darkness).toBe(0.25);
+    expect(previewGlobalRes.status).toBe(200);
+    expect(syncedPayloads.at(-1)?.settings.panelOverlay).toBe(0.25);
 
     const persistedAfterPreview = (await (
       await fetch(`${server.baseUrl}/api/settings`)
-    ).json()) as WallpaperSettings;
-    expect(persistedAfterPreview.darkness).toBe(0.7);
+    ).json()) as GlobalSettings;
+    expect(persistedAfterPreview.panelOverlay).toBe(0.7);
+
+    // Per-wallpaper settings: PATCH, live preview, and reset.
+    const itemPatchRes = await fetch(
+      `${server.baseUrl}/api/wallpapers/${encodeURIComponent(videoItem.id)}/settings`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ darkness: 0.65, blurPx: 8, muted: false, volume: 0.8 }),
+      },
+    );
+    expect(itemPatchRes.status).toBe(200);
+    const patchedWallpaper = ((await itemPatchRes.json()) as {
+      wallpaper: { settings: WallpaperItemSettings };
+    }).wallpaper;
+    expect(patchedWallpaper.settings).toEqual({
+      darkness: 0.65,
+      blurPx: 8,
+      muted: false,
+      volume: 0.8,
+    });
+
+    const itemPreviewRes = await fetch(
+      `${server.baseUrl}/api/wallpapers/${encodeURIComponent(videoItem.id)}/settings?preview=true`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ blurPx: 14 }),
+      },
+    );
+    expect(itemPreviewRes.status).toBe(200);
+    expect(syncedPayloads.at(-1)?.previewWallpaperSettings).toEqual({
+      wallpaperId: videoItem.id,
+      settings: {
+        darkness: 0.65,
+        blurPx: 14,
+        muted: false,
+        volume: 0.8,
+      },
+    });
+
+    // Customize a second wallpaper too so we can verify global reset leaves per-wallpaper settings untouched.
+    const webPatchRes = await fetch(
+      `${server.baseUrl}/api/wallpapers/${encodeURIComponent(webItem.id)}/settings`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ darkness: 0.1 }),
+      },
+    );
+    expect(webPatchRes.status).toBe(200);
+
+    const itemResetRes = await fetch(
+      `${server.baseUrl}/api/wallpapers/${encodeURIComponent(videoItem.id)}/settings/reset`,
+      { method: 'POST' },
+    );
+    expect(itemResetRes.status).toBe(200);
+    expect(
+      ((await itemResetRes.json()) as { wallpaper: { settings: WallpaperItemSettings } }).wallpaper
+        .settings,
+    ).toEqual(DEFAULT_WALLPAPER_ITEM_SETTINGS);
 
     // 5. Rename & delete active wallpaper clears activeWallpaperId and syncs again.
     const renameMissingRes = await fetch(
@@ -299,14 +370,20 @@ describe('startWallpaperServer', () => {
       { method: 'DELETE' },
     );
     expect(deleteRes.status).toBe(200);
-    expect(syncedSettings.at(-1)?.activeWallpaperId).toBeNull();
+    expect(syncedPayloads.at(-1)?.settings.activeWallpaperId).toBeNull();
 
-    // 6. Reset settings restores defaults.
+    // 6. Global reset restores only global settings and leaves per-wallpaper overrides intact.
     const resetRes = await fetch(`${server.baseUrl}/api/settings/reset`, {
       method: 'POST',
     });
     expect(resetRes.status).toBe(200);
-    expect(await resetRes.json()).toEqual(DEFAULT_WALLPAPER_SETTINGS);
+    expect(await resetRes.json()).toEqual(DEFAULT_GLOBAL_SETTINGS);
+
+    const listAfterReset = (await (
+      await fetch(`${server.baseUrl}/api/wallpapers`)
+    ).json()) as { wallpapers: Array<{ id: string; settings: WallpaperItemSettings }> };
+    const webAfterReset = listAfterReset.wallpapers.find((item) => item.id === webItem.id);
+    expect(webAfterReset?.settings.darkness).toBe(0.1);
   });
 
   it('detects an already-running sidecar on the same port and falls back when another app occupies the port', async () => {

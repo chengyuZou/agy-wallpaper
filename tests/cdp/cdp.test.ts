@@ -134,14 +134,33 @@ describe('isAntigravityWindowTarget', () => {
 describe('createCdpWindowInjector', () => {
   const baseState: InjectedWallpaperState = {
     enabled: true,
-    darkness: 0.35,
     panelOverlay: 0.45,
-    blurPx: 0,
-    muted: true,
-    volume: 0.5,
     panelUrl: 'http://127.0.0.1:32190',
-    wallpaper: null,
+    wallpaper: {
+      id: 'steam:1001',
+      mediaType: 'video',
+      mediaUrl: 'http://127.0.0.1:32190/media/steam%3A1001/entry',
+      settings: {
+        darkness: 0.35,
+        blurPx: 0,
+        muted: true,
+        volume: 0.5,
+      },
+    },
   };
+
+  function withDarkness(darkness: number): InjectedWallpaperState {
+    return {
+      ...baseState,
+      wallpaper: {
+        ...baseState.wallpaper!,
+        settings: {
+          ...baseState.wallpaper!.settings,
+          darkness,
+        },
+      },
+    };
+  }
 
   it('registers the bootstrap script once per window, pushes lightweight updates, restores on reload, and cleans up on stop', async () => {
     const targetA: CdpTarget = {
@@ -195,7 +214,7 @@ describe('createCdpWindowInjector', () => {
     expect(sessionA.commands).toHaveLength(4);
 
     // State updates must only send Runtime.evaluate without re-registering the 19 KB bootstrap script.
-    await injector.updateWallpaperOnWindows({ ...baseState, darkness: 0.6 });
+    await injector.updateWallpaperOnWindows(withDarkness(0.6));
     expect(sessionA.commands.map((cmd) => cmd.method)).toEqual([
       'Page.enable',
       'Page.setBypassCSP',
@@ -208,7 +227,7 @@ describe('createCdpWindowInjector', () => {
     // Simulating a page reload must re-apply the latest state via Page.domContentEventFired.
     sessionA.triggerEvent('Page.domContentEventFired');
     // Wait for the queued reload evaluation to flush through commandQueue.
-    await injector.updateWallpaperOnWindows({ ...baseState, darkness: 0.75 });
+    await injector.updateWallpaperOnWindows(withDarkness(0.75));
     const evalCommands = sessionA.commands.filter((cmd) => cmd.method === 'Runtime.evaluate');
     expect(evalCommands).toHaveLength(4);
     expect(String(evalCommands[2]?.params['expression'])).toContain('"darkness":0.6');
@@ -266,7 +285,7 @@ describe('createCdpWindowInjector', () => {
     });
 
     const scanPromise = injector.discoverAndInjectWindows();
-    const updatePromise = injector.updateWallpaperOnWindows({ ...baseState, darkness: 0.9 });
+    const updatePromise = injector.updateWallpaperOnWindows(withDarkness(0.9));
 
     releaseConnect();
     await Promise.all([scanPromise, updatePromise]);

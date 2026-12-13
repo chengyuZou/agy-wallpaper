@@ -8,6 +8,7 @@ import {
   openMediaReadStream,
   resolveWallpaperAsset,
 } from '../../src/media/index.js';
+import { DEFAULT_WALLPAPER_ITEM_SETTINGS } from '../../src/wallpapers/index.js';
 import type { ImageWallpaper, VideoWallpaper, WebWallpaper } from '../../src/wallpapers/index.js';
 
 const tempDirs: string[] = [];
@@ -53,6 +54,7 @@ describe('resolveWallpaperAsset', () => {
       source: 'local',
       mediaType: 'image',
       title: 'Witch',
+      settings: DEFAULT_WALLPAPER_ITEM_SETTINGS,
       filePath: path.resolve('/wallpapers/img1/witch.png'),
       previewImagePath: null,
     };
@@ -67,6 +69,7 @@ describe('resolveWallpaperAsset', () => {
       source: 'steam',
       mediaType: 'video',
       title: 'Snow',
+      settings: DEFAULT_WALLPAPER_ITEM_SETTINGS,
       filePath: path.resolve('/steam/1001/snow.mp4'),
       previewImagePath: null,
     };
@@ -76,6 +79,7 @@ describe('resolveWallpaperAsset', () => {
       source: 'steam',
       mediaType: 'web',
       title: 'Clock',
+      settings: DEFAULT_WALLPAPER_ITEM_SETTINGS,
       rootDir: path.resolve('/steam/2002'),
       entryHtmlFile: 'dist/index.html',
       previewImagePath: path.resolve('/steam/2002/preview.jpg'),
