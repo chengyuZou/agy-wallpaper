@@ -112,21 +112,24 @@ export function createSettingsStore(settingsFilePath: string): SettingsStore {
 
   async function load(): Promise<WallpaperSettings> {
     if (cachedSettings) {
-      return cachedSettings;
+      return { ...cachedSettings };
     }
 
     if (!pendingLoadPromise) {
-      pendingLoadPromise = readSettingsFromDisk().then((settings) => {
-        cachedSettings = settings;
-        return settings;
-      })
-      .finally(() => {
-        if (pendingLoadPromise === pendingLoadPromise) {
-          pendingLoadPromise = null;
-        }
-      });
+      const loadPromise = readSettingsFromDisk()
+        .then((settings) => {
+          cachedSettings = settings;
+          return settings;
+        })
+        .finally(() => {
+          if (pendingLoadPromise === loadPromise) {
+            pendingLoadPromise = null;
+          }
+        });
+      pendingLoadPromise = loadPromise;
     }
-    return pendingLoadPromise;
+
+    return { ...(await pendingLoadPromise) };
   }
 
   function update(rawPatch: unknown): Promise<WallpaperSettings> {

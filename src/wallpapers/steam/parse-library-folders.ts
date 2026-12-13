@@ -24,12 +24,7 @@ function createPathDedupKey(libraryPath: string, caseInsensitive: boolean): stri
   return caseInsensitive ? normalized.toLowerCase() : normalized;
 }
 
-function looksLikeDirectoryPath(value: string): boolean {
-  return value.includes('\\') || value.includes('/');
-}
-
-// Extracts all Steam library root paths from steamapps/libraryfolders.vdf.
-// Supports both modern ("path" "D:\\SteamLibrary") and pre-2021 ("1" "D:\\SteamLibrary") VDF entries.
+// Extracts all Steam library root paths from modern ("path" "D:\\SteamLibrary") libraryfolders.vdf entries.
 export function parseLibraryFoldersVdf(
   vdfContent: string,
   primarySteamPath?: string,
@@ -58,11 +53,9 @@ export function parseLibraryFoldersVdf(
     addCandidate(primarySteamPath);
   }
 
-  let matchedModernEntries = 0;
   const modernPathPattern = /"path"\s+"([^"]+)"/gi;
   for (const match of vdfContent.matchAll(modernPathPattern)) {
     if (match[1]) {
-      matchedModernEntries += 1;
       addCandidate(match[1]);
     }
   }

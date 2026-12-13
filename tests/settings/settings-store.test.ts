@@ -102,4 +102,22 @@ describe('createSettingsStore', () => {
     expect(loaded).toEqual(DEFAULT_WALLPAPER_SETTINGS);
     expect(warnSpy).toHaveBeenCalledTimes(1);
   });
+
+  it('serializes concurrent updates so disjoint field patches do not overwrite each other', async () => {
+    const dir = await createTempDir();
+    const filePath = path.join(dir, 'settings.json');
+    const store = createSettingsStore(filePath);
+
+    await Promise.all([
+      store.update({ darkness: 0.7 }),
+      store.update({ blurPx: 12 }),
+      store.update({ muted: false, volume: 0.8 }),
+    ]);
+
+    const finalSettings = await store.load();
+    expect(finalSettings.darkness).toBe(0.7);
+    expect(finalSettings.blurPx).toBe(12);
+    expect(finalSettings.muted).toBe(false);
+    expect(finalSettings.volume).toBe(0.8);
+  });
 });

@@ -51,20 +51,23 @@ export function createWallpaperCollection(
 
   let cachedSteamLibraryPaths: string[] | null = null;
   let cachedWallpapersById: Map<string, WallpaperItem> | null = null;
+  // Tracks the active full scan so concurrent callers share one scan; tracks whether it was a forced refresh.
   let pendingListPromise: Promise<WallpaperItem[]> | null = null;
+  let pendingIsForceRefresh = false;
 
-  async function getSteamLibraryPaths(): Promise<string[]> {
-    if (cachedSteamLibraryPaths) {
+  async function getSteamLibraryPaths(forceRefresh: boolean): Promise<string[]> {
+    if (!forceRefresh && cachedSteamLibraryPaths) {
       return cachedSteamLibraryPaths;
     }
 
     const resolvedPaths = await resolveSteamLibraryPaths();
-    cachedSteamLibraryPaths = resolvedPaths;
+    // Only cache non-empty results so a missing Steam install can be retried later.
+    cachedSteamLibraryPaths = resolvedPaths.length > 0 ? resolvedPaths : null;
     return resolvedPaths;
   }
 
-  async function listSteamWallpapers(): Promise<SteamWallpaperItem[]> {
-    const libraryPaths = await getSteamLibraryPaths();
+  async function listSteamWallpapers(forceRefresh: boolean): Promise<SteamWallpaperItem[]> {
+    const libraryPaths = await getSteamLibraryPaths(forceRefresh);
     if (libraryPaths.length === 0) {
       return [];
     }
@@ -72,10 +75,10 @@ export function createWallpaperCollection(
     return scanSteamWorkshopWallpapers(libraryPaths);
   }
 
-  async function scanAllWallpapers(): Promise<WallpaperItem[]> {
+  async function scanAllWallpapers(forceRefresh: boolean): Promise<WallpaperItem[]> {
     const [localWallpapers, steamWallpapers] = await Promise.all([
       scanLocalWallpapers(localWallpapersDir),
-      listSteamWallpapers(),
+      listSteamWallpapers(forceRefresh),
     ]);
 
     const allWallpapers = [...localWallpapers, ...steamWallpapers];
@@ -92,18 +95,24 @@ export function createWallpaperCollection(
     }
 
     if (pendingListPromise) {
-      return pendingListPromise;
+      if (!forceRefresh || pendingIsForceRefresh) {
+        return pendingListPromise;
+      }
+
+      // A non-refresh scan is already running; wait for it to finish before starting the forced rescan.
+      await pendingListPromise.catch(() => undefined);
+      if (pendingListPromise && pendingIsForceRefresh) {
+        return pendingListPromise;
+      }
     }
 
-    const scanPromise = scanAllWallpapers()
-      .then((wallpapers) => {
-        return wallpapers;
-      })
-      .finally(() => {
-        if (pendingListPromise === scanPromise) {
-          pendingListPromise = null;
-        }
-      });
+    pendingIsForceRefresh = forceRefresh;
+    const scanPromise = scanAllWallpapers(forceRefresh).finally(() => {
+      if (pendingListPromise === scanPromise) {
+        pendingListPromise = null;
+        pendingIsForceRefresh = false;
+      }
+    });
 
     pendingListPromise = scanPromise;
     return scanPromise;
@@ -114,8 +123,11 @@ export function createWallpaperCollection(
       return null;
     }
 
-    const wallpapers = await listWallpapers();
-    return wallpapers.find((item) => item.id === id) ?? null;
+    if (!cachedWallpapersById) {
+      await listWallpapers();
+    }
+
+    return cachedWallpapersById?.get(id) ?? null;
   }
 
   async function upsertCachedLocalWallpapers(updatedItems: readonly WallpaperItem[]): Promise<void> {

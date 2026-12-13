@@ -30,8 +30,11 @@ function isAllowedHostHeader(
   }
 
   const normalizedHost = rawHost.trim().toLowerCase();
-  if (normalizedHost !== null) {
-    return normalizedHost === `127.0.0.1:${allowedPort}` || normalizedHost === `localhost:${allowedPort}`;
+  if (allowedPort !== null) {
+    return (
+      normalizedHost === `127.0.0.1:${allowedPort}` ||
+      normalizedHost === `localhost:${allowedPort}`
+    );
   }
 
   return /^(?:127\.0\.0\.1|localhost)(?::\d{1,5})?$/.test(normalizedHost);
@@ -39,14 +42,14 @@ function isAllowedHostHeader(
 
 function isAllowedLocalOrigin(
   rawOrigin: string | undefined,
-  allowedPort: number | null
+  allowedPort: number | null,
 ): boolean {
   if (rawOrigin === undefined) {
     return true;
   }
 
   const normalized = rawOrigin.trim().toLowerCase();
-  if (normalized !== null) {
+  if (allowedPort !== null) {
     return (
       normalized === `http://127.0.0.1:${allowedPort}` ||
       normalized === `http://localhost:${allowedPort}`
@@ -57,7 +60,7 @@ function isAllowedLocalOrigin(
 }
 
 function isWebSubFilePath(pathname: string): boolean {
-  return pathname.startsWith('/media/') && pathname.includes('/files/');
+  return /^\/media\/[^/]+\/files\//.test(pathname);
 }
 
 function resolveSafeUiFilePath(uiDistDir: string, pathname: string): string | null {
@@ -101,11 +104,6 @@ function createApiRoutes(context: RouteContext) {
       if (rawOrigin !== undefined && !isAllowedLocalOrigin(rawOrigin, allowedPort)) {
         throw new HTTPException(403, { message: 'Forbidden origin.' });
       }
-      await next();
-    })
-    // 
-    .use('*', async (c, next) => {
-      c.header('Access-Control-Allow-Private-Network', 'true');
       await next();
     })
     .use(

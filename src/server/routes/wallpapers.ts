@@ -66,12 +66,19 @@ const renameWallpaperValidator = validator('json', (value: { readonly title: str
   return { title: rawTitle.trim() };
 });
 
+const listWallpapersQueryValidator = validator(
+  'query',
+  (value: { readonly forceRefresh?: string }) => ({
+    forceRefresh: value.forceRefresh === 'true',
+  }),
+);
+
 // Handles GET /api/wallpapers, POST /api/wallpapers/import, PATCH / DELETE /api/wallpapers/:id.
 // Keep chained return type inferred so hc<WallpaperAppType> preserves RPC input and output types.
 export function createWallpaperRoutes(context: RouteContext) {
   return new Hono()
-    .get('/', async (c) => {
-      const forceRefresh = c.req.query('forceRefresh') === 'true';
+    .get('/', listWallpapersQueryValidator, async (c) => {
+      const { forceRefresh } = c.req.valid('query');
       const items = await context.wallpapers.listWallpapers({ forceRefresh });
       return c.json({ wallpapers: items.map(toPublicWallpaper) }, 200);
     })

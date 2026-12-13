@@ -44,7 +44,7 @@ async function defaultQueryWindowsRegistry(
   valueName: string,
 ): Promise<string | null> {
   const { stdout } = await execAsync(
-    `chcp 65001>nul 2>nul reg.exe query "${key}" /v "${valueName}"`,
+    `chcp 65001>nul 2>nul & reg.exe query "${key}" /v "${valueName}"`,
     { encoding: 'utf8', timeout: 3000, windowsHide: true },
   );
 

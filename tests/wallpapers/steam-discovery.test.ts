@@ -112,27 +112,6 @@ describe('parseLibraryFoldersVdf', () => {
       path.normalize('D:\\SteamLibrary'),
     ]);
   });
-
-  it('parses pre-2021 legacy numeric library entries and preserves primarySteamPath', () => {
-    const legacyVdf = `
-"LibraryFolders"
-{
-  "TimeNextStatsReport" "1620000000"
-  "1" "D:\\\\SteamLibrary"
-  "2" "E:\\\\Games\\\\Steam"
-}
-`;
-
-    const folders = parseLibraryFoldersVdf(legacyVdf, 'C:\\Program Files (x86)\\Steam', {
-      caseInsensitive: true,
-    });
-
-    expect(folders).toEqual([
-      path.normalize('C:\\Program Files (x86)\\Steam'),
-      path.normalize('D:\\SteamLibrary'),
-      path.normalize('E:\\Games\\Steam'),
-    ]);
-  });
 });
 
 describe('scanSteamWorkshopWallpapers', () => {
