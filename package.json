@@ -4,6 +4,9 @@
   "private": true,
   "type": "module",
   "description": "Dynamic and static wallpaper plugin for Antigravity.",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p injector/tsconfig.json --noEmit && vue-tsc -p ui/tsconfig.json --noEmit",

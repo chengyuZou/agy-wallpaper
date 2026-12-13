@@ -45,6 +45,7 @@ export {
   importLocalWallpapers,
   importLocalWallpaperStream,
   renameLocalWallpaper,
+  saveLocalWallpaperPreview,
 } from './local/manage-local.js';
 export type {
   BatchImportFailure,

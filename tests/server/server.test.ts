@@ -1,9 +1,19 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import type { Server as HttpServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { CdpWatcherStatus } from '../../src/cdp/index.js';
-import { parseHttpRange, startWallpaperServer } from '../../src/server/index.js';
+import type { CdpStatus } from '../../src/cdp/index.js';
+import { SidecarAlreadyRunningError, startSidecar } from '../../src/main.js';
+import type { SidecarRuntime } from '../../src/main.js';
+import {
+  SIDECAR_IDENTITY_HEADER,
+  SIDECAR_IDENTITY_VALUE,
+  parseHttpRange,
+  startWallpaperServer,
+} from '../../src/server/index.js';
 import type { WallpaperServer } from '../../src/server/index.js';
 import { DEFAULT_WALLPAPER_SETTINGS, createSettingsStore } from '../../src/settings/index.js';
 import type { WallpaperSettings } from '../../src/settings/index.js';
@@ -14,6 +24,8 @@ import {
 
 const tempDirs: string[] = [];
 const runningServers: WallpaperServer[] = [];
+const runningSidecars: SidecarRuntime[] = [];
+const runningRawServers: HttpServer[] = [];
 
 async function createTempDir(): Promise<string> {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'agy-wallpaper-server-test-'));
@@ -22,10 +34,27 @@ async function createTempDir(): Promise<string> {
 }
 
 afterEach(async () => {
+  while (runningSidecars.length > 0) {
+    const runtime = runningSidecars.pop();
+    if (runtime) {
+      await runtime.stop();
+    }
+  }
+
   while (runningServers.length > 0) {
     const server = runningServers.pop();
     if (server) {
       await server.close();
+    }
+  }
+
+  while (runningRawServers.length > 0) {
+    const rawServer = runningRawServers.pop();
+    if (rawServer) {
+      await new Promise<void>((resolve) => {
+        rawServer.close(() => resolve());
+        rawServer.closeAllConnections();
+      });
     }
   }
 
@@ -77,7 +106,7 @@ describe('startWallpaperServer', () => {
 
     const syncedSettings: WallpaperSettings[] = [];
     const updatedPorts: number[] = [];
-    const cdpStatus: CdpWatcherStatus = {
+    const cdpStatus: CdpStatus = {
       state: 'connected',
       cdpPort: 9222,
       connectedWindowCount: 1,
@@ -109,6 +138,7 @@ describe('startWallpaperServer', () => {
 
     const statusRes = await fetch(`${server.baseUrl}/api/status`);
     expect(statusRes.status).toBe(200);
+    expect(statusRes.headers.get(SIDECAR_IDENTITY_HEADER)).toBe(SIDECAR_IDENTITY_VALUE);
     expect(await statusRes.json()).toEqual(cdpStatus);
 
     // 2. Import via JSON path list + raw file upload.
@@ -131,6 +161,41 @@ describe('startWallpaperServer', () => {
       body: 'png-bytes',
     });
     expect(uploadRes.status).toBe(201);
+    const uploadedImage = ((await uploadRes.json()) as {
+      wallpaper: { id: string; previewUrl: string | null };
+    }).wallpaper;
+
+    const thumbRes = await fetch(
+      `${server.baseUrl}/api/wallpapers/${encodeURIComponent(uploadedImage.id)}/preview`,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'image/jpeg' },
+        body: 'jpeg-thumb-bytes',
+      },
+    );
+    expect(thumbRes.status).toBe(200);
+    const previewFetch = await fetch(`${server.baseUrl}${uploadedImage.previewUrl!}`);
+    expect(previewFetch.status).toBe(200);
+    expect(await previewFetch.text()).toBe('jpeg-thumb-bytes');
+
+    const localDirsBeforeInvalid = await readdir(localWallpapersDir);
+    const badExtRes = await fetch(`${server.baseUrl}/api/wallpapers/import`, {
+      method: 'POST',
+      headers: { 'X-Filename': encodeURIComponent('clip.mkv') },
+      body: 'mkv-bytes',
+    });
+    expect(badExtRes.status).toBe(400);
+    expect(await badExtRes.json()).toEqual({
+      error: 'Unsupported wallpaper file type: .mkv',
+    });
+
+    const emptyUploadRes = await fetch(`${server.baseUrl}/api/wallpapers/import`, {
+      method: 'POST',
+      headers: { 'X-Filename': encodeURIComponent('empty.png') },
+      body: '',
+    });
+    expect(emptyUploadRes.status).toBe(400);
+    expect(await readdir(localWallpapersDir)).toEqual(localDirsBeforeInvalid);
 
     const videoItem = batchJson.imported.find((item) => item.mediaType === 'video')!;
     const webItem = batchJson.imported.find((item) => item.mediaType === 'web')!;
@@ -138,6 +203,7 @@ describe('startWallpaperServer', () => {
     // 3. Media 200, 304 ETag, 206 Range, 416 invalid Range, and web sub-file.
     const fullMediaRes = await fetch(`${server.baseUrl}${videoItem.entryUrl}`);
     expect(fullMediaRes.status).toBe(200);
+    expect(fullMediaRes.headers.get('cache-control')).toBe('no-cache');
     expect(await fullMediaRes.text()).toBe('0123456789abcdef');
     const etag = fullMediaRes.headers.get('etag')!;
     expect(etag).toBeTruthy();
@@ -193,7 +259,31 @@ describe('startWallpaperServer', () => {
     expect(updatedPorts).toEqual([9223]);
     expect(syncedSettings[0]?.activeWallpaperId).toBe(videoItem.id);
 
+    // Live slider preview pushes to windows without persisting to settings.json.
+    const previewSettingsRes = await fetch(`${server.baseUrl}/api/settings/preview`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ darkness: 0.25 }),
+    });
+    expect(previewSettingsRes.status).toBe(200);
+    expect(syncedSettings.at(-1)?.darkness).toBe(0.25);
+
+    const persistedAfterPreview = (await (
+      await fetch(`${server.baseUrl}/api/settings`)
+    ).json()) as WallpaperSettings;
+    expect(persistedAfterPreview.darkness).toBe(0.7);
+
     // 5. Rename & delete active wallpaper clears activeWallpaperId and syncs again.
+    const renameMissingRes = await fetch(
+      `${server.baseUrl}/api/wallpapers/${encodeURIComponent('local:does-not-exist')}`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: 'Missing' }),
+      },
+    );
+    expect(renameMissingRes.status).toBe(404);
+
     const renameRes = await fetch(
       `${server.baseUrl}/api/wallpapers/${encodeURIComponent(videoItem.id)}`,
       {
@@ -217,5 +307,53 @@ describe('startWallpaperServer', () => {
     });
     expect(resetRes.status).toBe(200);
     expect(await resetRes.json()).toEqual(DEFAULT_WALLPAPER_SETTINGS);
+  });
+
+  it('detects an already-running sidecar on the same port and falls back when another app occupies the port', async () => {
+    const dataDir1 = await createTempDir();
+    const dataDir2 = await createTempDir();
+    // Point CDP at an unused port so the test never connects to a live Antigravity window on 9222.
+    await writeFile(path.join(dataDir1, 'settings.json'), JSON.stringify({ cdpPort: 65432 }), 'utf8');
+    await writeFile(path.join(dataDir2, 'settings.json'), JSON.stringify({ cdpPort: 65432 }), 'utf8');
+
+    const firstSidecar = await startSidecar({
+      port: 0,
+      dataDir: dataDir1,
+      injectorBundleCode: '',
+    });
+    runningSidecars.push(firstSidecar);
+
+    await expect(
+      startSidecar({
+        port: firstSidecar.server.port,
+        dataDir: dataDir2,
+        injectorBundleCode: '',
+      }),
+    ).rejects.toThrow(SidecarAlreadyRunningError);
+
+    // Occupy a port with an unrelated HTTP server to verify automatic fallback to an available port.
+    const unrelatedServer = createServer((_req, res) => {
+      res.statusCode = 404;
+      res.end('unrelated');
+    });
+    runningRawServers.push(unrelatedServer);
+
+    const occupiedPort = await new Promise<number>((resolve, reject) => {
+      unrelatedServer.once('error', reject);
+      unrelatedServer.listen(0, '127.0.0.1', () => {
+        unrelatedServer.off('error', reject);
+        resolve((unrelatedServer.address() as AddressInfo).port);
+      });
+    });
+
+    const fallbackSidecar = await startSidecar({
+      port: occupiedPort,
+      dataDir: dataDir2,
+      injectorBundleCode: '',
+    });
+    runningSidecars.push(fallbackSidecar);
+
+    expect(fallbackSidecar.server.port).not.toBe(occupiedPort);
+    expect(fallbackSidecar.server.port).toBeGreaterThan(0);
   });
 });

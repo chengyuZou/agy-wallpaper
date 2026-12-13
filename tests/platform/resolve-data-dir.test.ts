@@ -1,9 +1,8 @@
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import {
-  resolveDataDir,
-  resolveLocalWallpapersDir,
-} from '../../src/platform/resolve-data-dir.js';
+import { resolveDataDir } from '../../src/platform/resolve-data-dir.js';
+import { resolveSettingsFilePath } from '../../src/settings/index.js';
+import { resolveLocalWallpapersDir } from '../../src/wallpapers/index.js';
 
 describe('resolveDataDir', () => {
   it('resolves Windows data dir from LOCALAPPDATA or home fallback', () => {
@@ -51,6 +50,9 @@ describe('resolveDataDir', () => {
 
     expect(resolveLocalWallpapersDir('/data/agy-wallpaper')).toBe(
       path.join('/data/agy-wallpaper', 'wallpapers'),
+    );
+    expect(resolveSettingsFilePath('/data/agy-wallpaper')).toBe(
+      path.join('/data/agy-wallpaper', 'settings.json'),
     );
   });
 });

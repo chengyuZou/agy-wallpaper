@@ -197,6 +197,7 @@ export async function readProjectDir(
 
   const title = validated.title ?? itemId;
   const id = `${source}:${itemId}`;
+  const previewImagePath = await resolveOptionalPreviewPath(itemDir, validated.rawPreview);
 
   if (validated.mediaType === 'image') {
     return {
@@ -205,10 +206,9 @@ export async function readProjectDir(
       mediaType: 'image',
       title,
       filePath: validated.entryPath,
+      previewImagePath,
     };
   }
-
-  const previewImagePath = await resolveOptionalPreviewPath(itemDir, validated.rawPreview);
 
   if (validated.mediaType === 'video') {
     return {

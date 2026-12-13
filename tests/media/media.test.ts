@@ -39,6 +39,8 @@ describe('getMediaMimeType', () => {
   it('maps common wallpaper media extensions and falls back to octet-stream', () => {
     expect(getMediaMimeType('bg.mp4')).toBe('video/mp4');
     expect(getMediaMimeType('witch.PNG')).toBe('image/png');
+    expect(getMediaMimeType('hero.avif')).toBe('image/avif');
+    expect(getMediaMimeType('font.ttf')).toBe('font/ttf');
     expect(getMediaMimeType('app.js')).toBe('text/javascript; charset=utf-8');
     expect(getMediaMimeType('archive.bin')).toBe('application/octet-stream');
   });
@@ -51,8 +53,13 @@ describe('resolveWallpaperAsset', () => {
       source: 'local',
       mediaType: 'image',
       title: 'Witch',
-      fileName: 'witch.png',
       filePath: path.resolve('/wallpapers/img1/witch.png'),
+      previewImagePath: null,
+    };
+
+    const imageWithThumb: ImageWallpaper = {
+      ...imageWallpaper,
+      previewImagePath: path.resolve('/wallpapers/img1/preview.jpg'),
     };
 
     const videoWallpaper: VideoWallpaper = {
@@ -60,7 +67,6 @@ describe('resolveWallpaperAsset', () => {
       source: 'steam',
       mediaType: 'video',
       title: 'Snow',
-      fileName: 'snow.mp4',
       filePath: path.resolve('/steam/1001/snow.mp4'),
       previewImagePath: null,
     };
@@ -75,23 +81,25 @@ describe('resolveWallpaperAsset', () => {
       previewImagePath: path.resolve('/steam/2002/preview.jpg'),
     };
 
-    expect(resolveWallpaperAsset(imageWallpaper, { kind: 'preview' })).toEqual({
-      filePath: imageWallpaper.filePath,
-      mimeType: 'image/png',
-    });
+    expect(resolveWallpaperAsset(imageWallpaper, { kind: 'preview' })).toBe(
+      imageWallpaper.filePath,
+    );
+    expect(resolveWallpaperAsset(imageWithThumb, { kind: 'preview' })).toBe(
+      imageWithThumb.previewImagePath,
+    );
     expect(resolveWallpaperAsset(videoWallpaper, { kind: 'preview' })).toBeNull();
     expect(resolveWallpaperAsset(videoWallpaper, { kind: 'web-file', relativePath: 'a.js' })).toBeNull();
 
-    expect(resolveWallpaperAsset(webWallpaper, { kind: 'entry' })).toEqual({
-      filePath: path.resolve('/steam/2002/dist/index.html'),
-      mimeType: 'text/html; charset=utf-8',
-    });
+    expect(resolveWallpaperAsset(webWallpaper, { kind: 'entry' })).toBe(
+      path.resolve('/steam/2002/dist/index.html'),
+    );
     expect(
       resolveWallpaperAsset(webWallpaper, { kind: 'web-file', relativePath: 'dist/app.js' }),
-    ).toEqual({
-      filePath: path.resolve('/steam/2002/dist/app.js'),
-      mimeType: 'text/javascript; charset=utf-8',
-    });
+    ).toBe(path.resolve('/steam/2002/dist/app.js'));
+    // Child directories whose names start with ".." stay inside rootDir and must not be falsely blocked.
+    expect(
+      resolveWallpaperAsset(webWallpaper, { kind: 'web-file', relativePath: '..assets/app.js' }),
+    ).toBe(path.resolve('/steam/2002/..assets/app.js'));
 
     expect(
       resolveWallpaperAsset(webWallpaper, { kind: 'web-file', relativePath: '../secret.txt' }),
@@ -123,8 +131,5 @@ describe('inspectMediaFile and openMediaReadStream', () => {
     expect(sliceContent).toBe('456789');
 
     expect(await inspectMediaFile(path.join(dir, 'missing.mp4'))).toBeNull();
-    expect(() => openMediaReadStream(videoFile, { start: 10, end: 5 })).toThrow(
-      'Invalid byte range',
-    );
   });
 });

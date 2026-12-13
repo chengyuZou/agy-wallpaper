@@ -10,6 +10,7 @@ import {
   detectLocalFileMediaType,
 } from '../../wallpapers/index.js';
 import type { WallpaperItem } from '../../wallpapers/index.js';
+import { UPLOAD_FILENAME_HEADER } from '../http/headers.js';
 import type { RouteContext } from './index.js';
 
 export type PublicWallpaperItem = Pick<
@@ -119,7 +120,7 @@ export function createWallpaperRoutes(context: RouteContext) {
       }
 
       // Raw binary upload from browser <input type="file"> using X-Filename header.
-      const fileName = parseUploadFileName(c.req.header('x-filename'));
+      const fileName = parseUploadFileName(c.req.header(UPLOAD_FILENAME_HEADER));
       // Reject unsupported extensions before reading the request stream or creating disk folders.
       if (!detectLocalFileMediaType(fileName)) {
         throw new HTTPException(400, {
@@ -157,6 +158,50 @@ export function createWallpaperRoutes(context: RouteContext) {
 
       try {
         const updated = await context.wallpapers.renameLocalWallpaper(wallpaperId, title);
+        return c.json({ wallpaper: toPublicWallpaper(updated) }, 200);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (error instanceof WallpaperNotFoundError) {
+          throw new HTTPException(404, { message });
+        }
+
+        throw new HTTPException(400, { message });
+      }
+    })
+    .put('/:id/preview', async (c) => {
+      const wallpaperId = c.req.param('id');
+
+      if (!wallpaperId.startsWith('local:')) {
+        throw new HTTPException(403, {
+          message: 'Only locally imported wallpapers can update thumbnails.',
+        });
+      }
+
+      const contentType = (c.req.header('content-type') ?? '').toLowerCase();
+      let extension: '.jpg' | '.webp' | '.png';
+      if (contentType.startsWith('image/webp')) {
+        extension = '.webp';
+      } else if (contentType.startsWith('image/png')) {
+        extension = '.png';
+      } else if (contentType.startsWith('image/jpeg') || contentType.startsWith('image/jpg')) {
+        extension = '.jpg';
+      } else {
+        throw new HTTPException(400, {
+          message: 'Preview image must use image/jpeg, image/webp, or image/png.',
+        });
+      }
+
+      const buffer = await c.req.arrayBuffer();
+      if (buffer.byteLength === 0) {
+        throw new HTTPException(400, { message: 'Preview image payload is empty.' });
+      }
+
+      try {
+        const updated = await context.wallpapers.saveLocalWallpaperPreview(
+          wallpaperId,
+          new Uint8Array(buffer),
+          extension,
+        );
         return c.json({ wallpaper: toPublicWallpaper(updated) }, 200);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);

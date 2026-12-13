@@ -12,6 +12,8 @@ interface WallpaperBase {
 export interface ImageWallpaper extends WallpaperBase {
   readonly mediaType: 'image';
   readonly filePath: string;
+  // Optional generated small thumbnail (e.g. preview.jpg); falls back to filePath when null.
+  readonly previewImagePath: string | null;
 }
 
 export interface VideoWallpaper extends WallpaperBase {

@@ -15,6 +15,8 @@ export type InjectedWallpaperState = Omit<
   WallpaperSettings,
   'activeWallpaperId' | 'cdpPort'
 > & {
+  // Base URL of the local wallpaper control panel (e.g. "http://127.0.0.1:32190"), used by the in-app launcher.
+  readonly panelUrl: string;
   readonly wallpaper:
     | (Pick<WallpaperItem, 'id' | 'mediaType'> & { readonly entryUrl: string })
     | null;

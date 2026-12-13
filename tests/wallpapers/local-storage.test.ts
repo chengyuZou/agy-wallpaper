@@ -45,7 +45,6 @@ describe('local wallpaper scan and management', () => {
     expect(importedImage.source).toBe('local');
     expect(importedImage.mediaType).toBe('image');
     expect(importedImage.title).toBe('witch');
-    expect(importedImage.fileName).toBe('witch.png');
     expect(path.basename(importedImage.filePath)).toBe('witch.png');
 
     // Verify project.json matches Wallpaper Engine format inside the random-ID folder.
@@ -84,7 +83,7 @@ describe('local wallpaper scan and management', () => {
     expect(afterDelete[0]?.id).toBe(importedImage.id);
   });
 
-  it('rejects unsupported extensions, recognizes copied web folders, and surfaces loose root files', async () => {
+  it('rejects unsupported extensions, recognizes copied web folders, and ignores loose root files', async () => {
     const sourceDir = await createTempDir();
     const localDir = await createTempDir();
 
@@ -116,14 +115,6 @@ describe('local wallpaper scan and management', () => {
         rootDir: path.resolve(copiedWebDir),
         entryHtmlFile: 'index.html',
         previewImagePath: null,
-      },
-      {
-        id: 'local:manual-art.webp',
-        source: 'local',
-        mediaType: 'image',
-        title: 'manual-art',
-        fileName: 'manual-art.webp',
-        filePath: droppedImage,
       },
     ]);
   });

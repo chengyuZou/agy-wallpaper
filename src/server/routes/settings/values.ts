@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { validator } from 'hono/validator';
+import { mergeWallpaperSettings } from '../../../settings/index.js';
 import type { WallpaperSettingsPatch } from '../../../settings/types.js';
 import type { RouteContext } from '../index.js';
 
@@ -30,6 +31,18 @@ export function createSettingsRoutes(context: RouteContext) {
 
       await context.syncToWindows(updated);
       return c.json(updated, 200);
+    })
+    // Pushes transient visual/audio slider values to Antigravity windows without writing settings.json.
+    .post('/preview', settingsPatchValidator, async (c) => {
+      const body = c.req.valid('json');
+      const current = await context.settingsStore.load();
+      const previewSettings = mergeWallpaperSettings(
+        { ...body, cdpPort: current.cdpPort },
+        current,
+      );
+
+      await context.syncToWindows(previewSettings);
+      return c.json(previewSettings, 200);
     })
     .post('/reset', async (c) => {
       const previous = await context.settingsStore.load();

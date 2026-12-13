@@ -6,6 +6,7 @@ import {
   importLocalWallpapers as copyLocalWallpapers,
   importLocalWallpaperStream as writeLocalWallpaperStream,
   renameLocalWallpaper as updateLocalWallpaperTitle,
+  saveLocalWallpaperPreview as writeLocalWallpaperPreview,
 } from './local/manage-local.js';
 import type { BatchImportResult, ImportedLocalWallpaper } from './local/manage-local.js';
 import { scanLocalWallpapers } from './local/scan-local.js';
@@ -37,6 +38,11 @@ export interface WallpaperCollection {
   importLocalWallpaperFolder(sourceDirPath: string): Promise<BatchImportResult>;
   importLocalWallpapers(sourcePaths: readonly string[]): Promise<BatchImportResult>;
   renameLocalWallpaper(id: string, newTitle: string): Promise<WallpaperItem>;
+  saveLocalWallpaperPreview(
+    id: string,
+    previewBytes: Uint8Array,
+    extension?: '.jpg' | '.webp' | '.png',
+  ): Promise<WallpaperItem>;
   deleteLocalWallpaper(id: string): Promise<boolean>;
 }
 
@@ -205,6 +211,25 @@ export function createWallpaperCollection(
     return updated;
   }
 
+  async function saveLocalWallpaperPreview(
+    id: string,
+    previewBytes: Uint8Array,
+    extension: '.jpg' | '.webp' | '.png' = '.jpg',
+  ): Promise<WallpaperItem> {
+    if (!id.startsWith('local:')) {
+      throw new Error(`Cannot modify preview of read-only wallpaper: ${id}`);
+    }
+
+    const updated = await writeLocalWallpaperPreview(
+      localWallpapersDir,
+      id,
+      previewBytes,
+      extension,
+    );
+    await upsertCachedLocalWallpapers([updated]);
+    return updated;
+  }
+
   async function deleteLocalWallpaper(id: string): Promise<boolean> {
     if (!id.startsWith('local:')) {
       throw new Error(`Cannot delete read-only wallpaper: ${id}`);
@@ -228,6 +253,7 @@ export function createWallpaperCollection(
     importLocalWallpaperFolder,
     importLocalWallpapers,
     renameLocalWallpaper,
+    saveLocalWallpaperPreview,
     deleteLocalWallpaper,
   };
 }

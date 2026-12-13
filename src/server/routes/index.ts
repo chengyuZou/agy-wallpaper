@@ -5,6 +5,7 @@ import type { CdpStatus } from '../../cdp/index.js';
 import { resolveSafeChildPath } from '../../platform/fs-helpers.js';
 import type { SettingsStore, WallpaperSettings } from '../../settings/index.js';
 import type { WallpaperCollection } from '../../wallpapers/index.js';
+import { UPLOAD_FILENAME_HEADER } from '../http/headers.js';
 import { createDiskFileResponse } from '../http/send-file.js';
 import { createMediaRoutes } from './media.js';
 import { createSettingsRoutes } from './settings/values.js';
@@ -108,8 +109,8 @@ function createApiRoutes(context: RouteContext) {
           const allowedPort = context.getAllowedPort?.() ?? null;
           return isAllowedLocalOrigin(origin, allowedPort) ? origin : null;
         },
-        allowMethods: ['GET', 'HEAD', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
-        allowHeaders: ['Content-Type', 'Range', 'X-Filename'],
+        allowMethods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+        allowHeaders: ['Content-Type', 'Range', UPLOAD_FILENAME_HEADER],
         exposeHeaders: ['Content-Range', 'Accept-Ranges', 'Content-Length', 'ETag'],
       }),
     )

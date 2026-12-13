@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  createCdpWatcher,
+  createCdpWindowInjector,
   ensureLoopbackBypassProxy,
   isAntigravityWindowTarget,
 } from '../../src/cdp/index.js';
@@ -13,6 +13,7 @@ interface RecordedCommand {
 
 function createFakeCdpConnection() {
   const commands: RecordedCommand[] = [];
+  const eventListeners = new Map<string, Set<() => void>>();
   const disconnectListeners: Array<() => void> = [];
   let closed = false;
   let scriptCounter = 0;
@@ -29,6 +30,14 @@ function createFakeCdpConnection() {
       }
       return {} as TResult;
     },
+    onEvent(method: string, listener: () => void): void {
+      let listeners = eventListeners.get(method);
+      if (!listeners) {
+        listeners = new Set<() => void>();
+        eventListeners.set(method, listeners);
+      }
+      listeners.add(listener);
+    },
     onDisconnect(listener: () => void): void {
       disconnectListeners.push(listener);
     },
@@ -41,6 +50,15 @@ function createFakeCdpConnection() {
     connection,
     commands,
     isClosed: () => closed,
+    triggerEvent: (method: string) => {
+      const listeners = eventListeners.get(method);
+      if (!listeners) {
+        return;
+      }
+      for (const listener of listeners) {
+        listener();
+      }
+    },
     triggerDisconnect: () => {
       for (const listener of disconnectListeners) {
         listener();
@@ -60,7 +78,7 @@ describe('ensureLoopbackBypassProxy', () => {
 });
 
 describe('isAntigravityWindowTarget', () => {
-  it('matches Antigravity page targets and rejects workers, iframes, and DevTools', () => {
+  it('matches Antigravity 2.0 page targets and rejects workers, iframes, DevTools, and legacy workbench URLs', () => {
     expect(
       isAntigravityWindowTarget({
         id: '1',
@@ -100,11 +118,32 @@ describe('isAntigravityWindowTarget', () => {
         webSocketDebuggerUrl: 'ws://127.0.0.1:9222/devtools/page/4',
       }),
     ).toBe(false);
+
+    expect(
+      isAntigravityWindowTarget({
+        id: '5',
+        type: 'page',
+        title: 'VS Code',
+        url: 'vscode-file://vscode-app/workbench.html',
+        webSocketDebuggerUrl: 'ws://127.0.0.1:9222/devtools/page/5',
+      }),
+    ).toBe(false);
   });
 });
 
-describe('createCdpWatcher', () => {
-  it('injects each workbench window once, pushes live state updates, and cleans up on stop', async () => {
+describe('createCdpWindowInjector', () => {
+  const baseState: InjectedWallpaperState = {
+    enabled: true,
+    darkness: 0.35,
+    panelOverlay: 0.45,
+    blurPx: 0,
+    muted: true,
+    volume: 0.5,
+    panelUrl: 'http://127.0.0.1:32190',
+    wallpaper: null,
+  };
+
+  it('registers the bootstrap script once per window, pushes lightweight updates, restores on reload, and cleans up on stop', async () => {
     const targetA: CdpTarget = {
       id: 'win-a',
       type: 'page',
@@ -123,17 +162,7 @@ describe('createCdpWatcher', () => {
     let currentTargets: CdpTarget[] = [targetA];
     const sessionsByUrl = new Map<string, ReturnType<typeof createFakeCdpConnection>>();
 
-    const baseState: InjectedWallpaperState = {
-      enabled: true,
-      darkness: 0.35,
-      panelOverlay: 0.45,
-      blurPx: 0,
-      muted: true,
-      volume: 0.5,
-      wallpaper: null,
-    };
-
-    const watcher = createCdpWatcher({
+    const injector = createCdpWindowInjector({
       cdpPort: 9222,
       injectorBundleCode: 'window.__agyWallpaper = { apply() {}, destroy() {} };',
       initialState: baseState,
@@ -145,60 +174,164 @@ describe('createCdpWatcher', () => {
       },
     });
 
-    await watcher.pollOnce();
-    expect(watcher.getStatus()).toEqual({
+    await injector.discoverAndInjectWindows();
+    expect(injector.getCdpStatus()).toEqual({
       state: 'connected',
       cdpPort: 9222,
       connectedWindowCount: 1,
       lastError: null,
     });
 
-    const sessionA = sessionsByUrl.get(targetA.webSocketDebuggerUrl!);
-    expect(sessionA?.commands.map((cmd) => cmd.method)).toEqual([
+    const sessionA = sessionsByUrl.get(targetA.webSocketDebuggerUrl!)!;
+    expect(sessionA.commands.map((cmd) => cmd.method)).toEqual([
       'Page.enable',
       'Page.setBypassCSP',
       'Page.addScriptToEvaluateOnNewDocument',
       'Runtime.evaluate',
     ]);
 
-    // A second poll with the same target must not re-inject window A.
-    await watcher.pollOnce();
-    expect(sessionA?.commands).toHaveLength(4);
+    // A second scan with the same target must not re-inject window A.
+    await injector.discoverAndInjectWindows();
+    expect(sessionA.commands).toHaveLength(4);
 
-    // Pushing new state updates existing windows and becomes the initial state for new windows.
-    await watcher.pushState({ ...baseState, darkness: 0.6 });
-    expect(sessionA?.commands.map((cmd) => cmd.method)).toEqual([
+    // State updates must only send Runtime.evaluate without re-registering the 19 KB bootstrap script.
+    await injector.updateWallpaperOnWindows({ ...baseState, darkness: 0.6 });
+    expect(sessionA.commands.map((cmd) => cmd.method)).toEqual([
       'Page.enable',
       'Page.setBypassCSP',
       'Page.addScriptToEvaluateOnNewDocument',
       'Runtime.evaluate',
-      'Page.removeScriptToEvaluateOnNewDocument',
-      'Page.addScriptToEvaluateOnNewDocument',
       'Runtime.evaluate',
     ]);
+    expect(String(sessionA.commands[4]?.params['expression'])).toContain('"darkness":0.6');
 
-    // Opening a second window injects only the new window with the updated state.
+    // Simulating a page reload must re-apply the latest state via Page.domContentEventFired.
+    sessionA.triggerEvent('Page.domContentEventFired');
+    // Wait for the queued reload evaluation to flush through commandQueue.
+    await injector.updateWallpaperOnWindows({ ...baseState, darkness: 0.75 });
+    const evalCommands = sessionA.commands.filter((cmd) => cmd.method === 'Runtime.evaluate');
+    expect(evalCommands).toHaveLength(4);
+    expect(String(evalCommands[2]?.params['expression'])).toContain('"darkness":0.6');
+    expect(String(evalCommands[3]?.params['expression'])).toContain('"darkness":0.75');
+
+    // Opening a second window injects only the new window with the latest state.
     currentTargets = [targetA, targetB];
-    await watcher.pollOnce();
-    expect(watcher.getStatus().connectedWindowCount).toBe(2);
-    const sessionB = sessionsByUrl.get(targetB.webSocketDebuggerUrl!);
-    const evalB = sessionB?.commands.find((cmd) => cmd.method === 'Runtime.evaluate');
-    expect(String(evalB?.params['expression'])).toContain('"darkness":0.6');
+    await injector.discoverAndInjectWindows();
+    expect(injector.getCdpStatus().connectedWindowCount).toBe(2);
+    const sessionB = sessionsByUrl.get(targetB.webSocketDebuggerUrl!)!;
+    const evalB = sessionB.commands.find((cmd) => cmd.method === 'Runtime.evaluate');
+    expect(String(evalB?.params['expression'])).toContain('"darkness":0.75');
 
     // Stopping cleans up both windows and closes their sockets.
-    await watcher.stop();
-    expect(watcher.getStatus().state).toBe('stopped');
-    expect(sessionA?.isClosed()).toBe(true);
-    expect(sessionB?.isClosed()).toBe(true);
-    expect(sessionA?.commands.some((cmd) => cmd.method === 'Page.removeScriptToEvaluateOnNewDocument')).toBe(
-      true,
-    );
+    await injector.stopAndRemoveWallpapers();
+    expect(injector.getCdpStatus().state).toBe('stopped');
+    expect(sessionA.isClosed()).toBe(true);
+    expect(sessionB.isClosed()).toBe(true);
     expect(
-      sessionA?.commands.some(
+      sessionA.commands.some((cmd) => cmd.method === 'Page.removeScriptToEvaluateOnNewDocument'),
+    ).toBe(true);
+    expect(
+      sessionA.commands.some(
         (cmd) =>
           cmd.method === 'Runtime.evaluate' &&
           String(cmd.params['expression']).includes('destroy()'),
       ),
     ).toBe(true);
+  });
+
+  it('serializes concurrent state updates arriving while a window injection is in flight', async () => {
+    const targetA: CdpTarget = {
+      id: 'win-a',
+      type: 'page',
+      title: 'Antigravity',
+      url: 'https://127.0.0.1/',
+      webSocketDebuggerUrl: 'ws://127.0.0.1:9222/devtools/page/win-a',
+    };
+
+    const fakeA = createFakeCdpConnection();
+    let releaseConnect!: () => void;
+    const connectPaused = new Promise<void>((resolve) => {
+      releaseConnect = resolve;
+    });
+
+    const injector = createCdpWindowInjector({
+      cdpPort: 9222,
+      injectorBundleCode: 'window.__agyWallpaper = { apply() {}, destroy() {} };',
+      initialState: baseState,
+      fetchTargets: async () => [targetA],
+      connectSession: async () => {
+        await connectPaused;
+        return fakeA.connection;
+      },
+    });
+
+    const scanPromise = injector.discoverAndInjectWindows();
+    const updatePromise = injector.updateWallpaperOnWindows({ ...baseState, darkness: 0.9 });
+
+    releaseConnect();
+    await Promise.all([scanPromise, updatePromise]);
+
+    const evalCommands = fakeA.commands.filter((cmd) => cmd.method === 'Runtime.evaluate');
+    expect(evalCommands).toHaveLength(2);
+    expect(String(evalCommands[0]?.params['expression'])).toContain('"darkness":0.35');
+    expect(String(evalCommands[1]?.params['expression'])).toContain('"darkness":0.9');
+  });
+
+  it('injects multiple new windows concurrently and deduplicates duplicate target IDs', async () => {
+    const targetA: CdpTarget = {
+      id: 'win-a',
+      type: 'page',
+      title: 'Antigravity A',
+      url: 'https://127.0.0.1/a',
+      webSocketDebuggerUrl: 'ws://127.0.0.1:9222/devtools/page/win-a',
+    };
+    const targetB: CdpTarget = {
+      id: 'win-b',
+      type: 'page',
+      title: 'Antigravity B',
+      url: 'https://127.0.0.1/b',
+      webSocketDebuggerUrl: 'ws://127.0.0.1:9222/devtools/page/win-b',
+    };
+
+    const connectOrder: string[] = [];
+    let releaseWindowA!: () => void;
+    const windowAConnectPaused = new Promise<void>((resolve) => {
+      releaseWindowA = resolve;
+    });
+    let markWindowBStarted!: () => void;
+    const windowBStarted = new Promise<void>((resolve) => {
+      markWindowBStarted = resolve;
+    });
+
+    const injector = createCdpWindowInjector({
+      cdpPort: 9222,
+      injectorBundleCode: 'window.__agyWallpaper = { apply() {}, destroy() {} };',
+      initialState: baseState,
+      // Include targetA twice to verify duplicate IDs do not open two connections in parallel.
+      fetchTargets: async () => [targetA, targetA, targetB],
+      connectSession: async (url) => {
+        connectOrder.push(url);
+        if (url === targetA.webSocketDebuggerUrl) {
+          await windowAConnectPaused;
+        } else {
+          markWindowBStarted();
+        }
+        return createFakeCdpConnection().connection;
+      },
+    });
+
+    const scanPromise = injector.discoverAndInjectWindows();
+    // Window B must start connecting while window A is still waiting.
+    await windowBStarted;
+    expect(connectOrder).toEqual([
+      targetA.webSocketDebuggerUrl,
+      targetB.webSocketDebuggerUrl,
+    ]);
+
+    releaseWindowA();
+    await scanPromise;
+
+    expect(injector.getCdpStatus().connectedWindowCount).toBe(2);
+    await injector.stopAndRemoveWallpapers();
   });
 });

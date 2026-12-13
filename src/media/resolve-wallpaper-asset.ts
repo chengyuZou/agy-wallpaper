@@ -34,7 +34,7 @@ export function resolveWallpaperAsset(
 
   if (request.kind === 'preview') {
     if (wallpaper.mediaType === 'image') {
-      return wallpaper.filePath;
+      return wallpaper.previewImagePath ?? wallpaper.filePath;
     }
 
     return wallpaper.previewImagePath ?? null;

@@ -197,7 +197,6 @@ describe('scanSteamWorkshopWallpapers', () => {
         source: 'steam',
         mediaType: 'video',
         title: 'Snow Night',
-        fileName: 'snow.mp4',
         filePath: path.join(videoDirC, 'snow.mp4'),
         previewImagePath: path.join(videoDirC, 'preview.jpg'),
       },

@@ -462,6 +462,74 @@ export async function renameLocalWallpaper(
   return updatedItem;
 }
 
+export async function saveLocalWallpaperPreview(
+  localDir: string,
+  id: string,
+  previewBytes: Uint8Array,
+  extension: '.jpg' | '.webp' | '.png' = '.jpg',
+): Promise<WallpaperItem> {
+  const localId = extractSafeLocalId(id);
+  if (!localId) {
+    throw new Error(`Invalid local wallpaper ID: ${id}`);
+  }
+
+  if (previewBytes.byteLength === 0) {
+    throw new Error('Preview image payload is empty.');
+  }
+
+  const itemDir = path.join(path.resolve(localDir), localId);
+  const projectJsonPath = path.join(itemDir, PROJECT_JSON_FILE_NAME);
+
+  let existingProject: Record<string, unknown>;
+  try {
+    const rawText = await readFile(projectJsonPath, 'utf8');
+    const parsed: unknown = JSON.parse(rawText.replace(/^\uFEFF/, ''));
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error(`Invalid project.json in "${itemDir}".`);
+    }
+
+    existingProject = parsed as Record<string, unknown>;
+  } catch (error) {
+    const code = getErrorCode(error);
+    if (code === 'ENOENT' || code === 'ENOTDIR') {
+      throw new WallpaperNotFoundError(id);
+    }
+
+    throw error;
+  }
+
+  const previewFileName = `preview${extension}`;
+  const previewFilePath = path.join(itemDir, previewFileName);
+  const tempPreviewPath = `${previewFilePath}.${randomBytes(4).toString('hex')}.tmp`;
+
+  try {
+    await writeFile(tempPreviewPath, previewBytes);
+    await rename(tempPreviewPath, previewFilePath);
+  } catch (error) {
+    await rm(tempPreviewPath, { force: true }).catch(() => {});
+    throw error;
+  }
+
+  const updatedProject: Record<string, unknown> = {
+    ...existingProject,
+    preview: previewFileName,
+  };
+  await writeProjectJsonAtomically(projectJsonPath, updatedProject);
+
+  const updatedItem = await readProjectDir({
+    source: 'local',
+    itemId: localId,
+    itemDir,
+    allowedTypes: LOCAL_ALLOWED_MEDIA_TYPES,
+  });
+
+  if (!updatedItem) {
+    throw new Error(`Failed to reload wallpaper after saving preview: ${id}`);
+  }
+
+  return updatedItem;
+}
+
 export async function deleteLocalWallpaper(localDir: string, id: string): Promise<boolean> {
   const localId = extractSafeLocalId(id);
   if (!localId) {

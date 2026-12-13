@@ -35,6 +35,7 @@ export async function buildInjectedWallpaperState(
     blurPx: settings.blurPx,
     muted: settings.muted,
     volume: settings.volume,
+    panelUrl: serverBaseUrl,
     wallpaper: activeWallpaper,
   };
 }
@@ -47,6 +48,7 @@ export const DISABLED_WALLPAPER_STATE: InjectedWallpaperState = {
   blurPx: DEFAULT_WALLPAPER_SETTINGS.blurPx,
   muted: DEFAULT_WALLPAPER_SETTINGS.muted,
   volume: DEFAULT_WALLPAPER_SETTINGS.volume,
+  panelUrl: '',
   wallpaper: null,
 };
 
