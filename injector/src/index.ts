@@ -39,7 +39,7 @@ function createRendererForState(state: InjectedWallpaperState): WallpaperRendere
     case 'video':
       return createVideoRenderer(wallpaper.mediaUrl, wallpaper.settings);
     case 'web':
-      return createWebRenderer(wallpaper.mediaUrl);
+      return createWebRenderer(wallpaper.mediaUrl, wallpaper.settings);
   }
 }
 

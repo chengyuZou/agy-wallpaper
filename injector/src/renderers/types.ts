@@ -6,8 +6,8 @@ export interface WallpaperRenderer {
   readonly element: HTMLElement;
   // Resolves true when the first frame or document is ready, or false on load error / timeout.
   readonly ready: Promise<boolean>;
-  // Optional: only renderers with mutable playback controls (video) implement in-place updates.
-  update?(state: WallpaperAudioState): void;
+  // Optional: renderers with live mutable settings (video audio, web properties) apply updates without reloading.
+  update?(state: WallpaperItemSettings): void;
   destroy(): void;
 }
 

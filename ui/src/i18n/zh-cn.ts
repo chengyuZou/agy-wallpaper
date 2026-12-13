@@ -58,6 +58,7 @@ export const zhCnMessages = {
   cdpPort: 'CDP 端口',
   applyPort: '应用',
   globalSettings: '全局设置',
+  customPropertiesHeading: '壁纸参数',
   resetWallpaperSettings: '恢复默认',
   resetDefaults: '重置全局设置',
   dismiss: '关闭',

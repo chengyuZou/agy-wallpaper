@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildInjectedWallpaperState,
   createCdpWindowInjector,
   ensureLoopbackBypassProxy,
   isAntigravityWindowTarget,
 } from '../../src/cdp/index.js';
 import type { CdpConnection, CdpTarget, InjectedWallpaperState } from '../../src/cdp/index.js';
+import { DEFAULT_GLOBAL_SETTINGS } from '../../src/settings/types.js';
+import { DEFAULT_WALLPAPER_ITEM_SETTINGS } from '../../src/wallpapers/index.js';
+import type { WallpaperItem } from '../../src/wallpapers/index.js';
 
 interface RecordedCommand {
   readonly method: string;
@@ -353,5 +357,63 @@ describe('createCdpWindowInjector', () => {
 
     expect(injector.getCdpStatus().connectedWindowCount).toBe(2);
     await injector.stopAndRemoveWallpapers();
+  });
+});
+
+describe('buildInjectedWallpaperState', () => {
+  it('merges web customProperties defaults with persisted or preview overrides', async () => {
+    const webWallpaper: WallpaperItem = {
+      id: 'steam:999',
+      source: 'steam',
+      mediaType: 'web',
+      title: 'Clock',
+      rootDir: 'C:/wallpapers/clock',
+      entryHtmlFile: 'index.html',
+      previewImagePath: null,
+      customProperties: [
+        { key: 'speed', label: 'Speed', order: 1, type: 'slider', min: 0, max: 5, step: 0.1, defaultValue: 1 },
+        { key: 'showHud', label: 'HUD', order: 2, type: 'bool', defaultValue: true },
+        { key: 'accent', label: 'Accent', order: 3, type: 'color', defaultValue: '1 1 1' },
+      ],
+      settings: {
+        ...DEFAULT_WALLPAPER_ITEM_SETTINGS,
+        properties: { speed: 2.5 },
+      },
+    };
+
+    const settings = {
+      ...DEFAULT_GLOBAL_SETTINGS,
+      enabled: true,
+      activeWallpaperId: webWallpaper.id,
+    };
+
+    const persistedState = await buildInjectedWallpaperState({
+      settings,
+      findWallpaperById: async () => webWallpaper,
+      serverBaseUrl: 'http://127.0.0.1:32190',
+    });
+    expect(persistedState.wallpaper?.settings.properties).toEqual({
+      speed: 2.5,
+      showHud: true,
+      accent: '1 1 1',
+    });
+
+    const previewState = await buildInjectedWallpaperState({
+      settings,
+      findWallpaperById: async () => webWallpaper,
+      serverBaseUrl: 'http://127.0.0.1:32190',
+      previewWallpaperSettings: {
+        wallpaperId: webWallpaper.id,
+        settings: {
+          ...webWallpaper.settings,
+          properties: { showHud: false },
+        },
+      },
+    });
+    expect(previewState.wallpaper?.settings.properties).toEqual({
+      speed: 1,
+      showHud: false,
+      accent: '1 1 1',
+    });
   });
 });

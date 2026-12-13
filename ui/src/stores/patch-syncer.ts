@@ -13,6 +13,8 @@ export interface PatchSyncerOptions<TPatch extends object, TResult> {
   readonly onError: (error: unknown, hasPending: boolean) => void;
   // Optional hook fired once all timers and in-flight requests settle (used to prune idle Map entries).
   readonly onIdle?: () => void;
+  // Optional custom coalescing logic when two queued patches share nested maps (e.g. wallpaper properties).
+  readonly mergePatch?: (current: TPatch, incoming: TPatch) => TPatch;
 }
 
 export interface PatchSyncer<TPatch extends object> {
@@ -107,10 +109,13 @@ export function createPatchSyncer<TPatch extends object, TResult>(
       return;
     }
 
-    pendingPatch = {
-      ...(pendingPatch ?? ({} as TPatch)),
-      ...patch,
-    };
+    pendingPatch =
+      pendingPatch && options.mergePatch
+        ? options.mergePatch(pendingPatch, patch)
+        : {
+            ...(pendingPatch ?? ({} as TPatch)),
+            ...patch,
+          };
 
     if (!isPreview) {
       pendingShouldSave = true;

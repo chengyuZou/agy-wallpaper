@@ -1,7 +1,11 @@
 import { buildWallpaperMediaPath } from '../media/index.js';
 import { DEFAULT_GLOBAL_SETTINGS } from '../settings/types.js';
 import type { GlobalSettings } from '../settings/types.js';
-import type { WallpaperItem, WallpaperItemSettings } from '../wallpapers/index.js';
+import type {
+  WallpaperItem,
+  WallpaperItemSettings,
+  WallpaperPropertyValue,
+} from '../wallpapers/index.js';
 import type { InjectedActiveWallpaper, InjectedWallpaperState } from './types.js';
 
 export interface PreviewWallpaperSettingsOverride {
@@ -15,6 +19,28 @@ export interface BuildInjectedWallpaperStateOptions {
   readonly serverBaseUrl: string;
   // Optional transient per-wallpaper settings override while dragging a slider without writing disk.
   readonly previewWallpaperSettings?: PreviewWallpaperSettingsOverride | undefined;
+}
+
+// Expands web customProperties with defaults overlaid by saved/preview overrides so the iframe
+// receives every declared property on initial load while non-web wallpapers pass through unchanged.
+function resolveInjectedSettings(
+  wallpaper: WallpaperItem,
+  settings: WallpaperItemSettings,
+): WallpaperItemSettings {
+  if (wallpaper.mediaType !== 'web' || wallpaper.customProperties.length === 0) {
+    return settings;
+  }
+
+  const resolvedProperties: Record<string, WallpaperPropertyValue> = {};
+  for (const property of wallpaper.customProperties) {
+    resolvedProperties[property.key] =
+      settings.properties[property.key] ?? property.defaultValue;
+  }
+
+  return {
+    ...settings,
+    properties: resolvedProperties,
+  };
 }
 
 // Resolves global settings and the active wallpaper (with its own settings) into the CDP payload.
@@ -36,7 +62,7 @@ export async function buildInjectedWallpaperState(
         id: found.id,
         mediaType: found.mediaType,
         mediaUrl: `${serverBaseUrl}${buildWallpaperMediaPath(found.id)}`,
-        settings: effectiveSettings,
+        settings: resolveInjectedSettings(found, effectiveSettings),
       };
     }
   }

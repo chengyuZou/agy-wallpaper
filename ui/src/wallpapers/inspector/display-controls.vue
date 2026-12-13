@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { WALLPAPER_ITEM_SETTINGS_LIMITS } from '../../../../src/wallpapers/settings/types';
-import { Button, Slider, Switch } from '../../components';
+import { Slider, Switch } from '../../components';
 import { t } from '../../i18n';
 import type { MessageKey } from '../../i18n/zh-cn';
 import { useWallpapersStore } from '../../stores/wallpapers';
@@ -19,9 +19,6 @@ interface VisualSliderConfig {
 
 const wallpapersStore = useWallpapersStore();
 const active = computed(() => wallpapersStore.activeWallpaper);
-const isResetting = computed(() =>
-  active.value ? wallpapersStore.getItemAction(active.value.id) === 'resetting' : false,
-);
 
 function formatPercent(value: number): string {
   return `${Math.round(value * 100)}%`;
@@ -66,13 +63,6 @@ function toggleMuted(muted: boolean): void {
   }
   wallpapersStore.updateWallpaperSettings(active.value.id, { muted });
 }
-
-function handleResetWallpaper(): void {
-  if (!active.value) {
-    return;
-  }
-  void wallpapersStore.resetWallpaperSettings(active.value.id);
-}
 </script>
 
 <template>
@@ -112,10 +102,6 @@ function handleResetWallpaper(): void {
         @commit="(value) => commitNumericSetting('volume', value)"
       />
     </template>
-
-    <Button block size="sm" :loading="isResetting" @click="handleResetWallpaper">
-      {{ t('resetWallpaperSettings') }}
-    </Button>
   </div>
 </template>
 

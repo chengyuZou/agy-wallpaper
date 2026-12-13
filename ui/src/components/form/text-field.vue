@@ -18,11 +18,16 @@ const props = withDefaults(defineProps<TextFieldProps>(), {
 
 const emit = defineEmits<{
   'update:modelValue': [value: string];
+  commit: [value: string];
   enter: [];
 }>();
 
 function handleInput(event: Event): void {
   emit('update:modelValue', (event.target as HTMLInputElement).value);
+}
+
+function handleChange(event: Event): void {
+  emit('commit', (event.target as HTMLInputElement).value);
 }
 </script>
 
@@ -37,6 +42,7 @@ function handleInput(event: Event): void {
     :max="props.max"
     :disabled="props.disabled"
     @input="handleInput"
+    @change="handleChange"
     @keydown.enter="emit('enter')"
   />
 </template>

@@ -60,6 +60,7 @@ export const enMessages: Record<MessageKey, string> = {
   cdpPort: 'CDP Port',
   applyPort: 'Apply',
   globalSettings: 'Global Settings',
+  customPropertiesHeading: 'Wallpaper Properties',
   resetWallpaperSettings: 'Reset Wallpaper',
   resetDefaults: 'Reset Global Settings',
   dismiss: 'Dismiss',

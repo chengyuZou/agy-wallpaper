@@ -60,6 +60,28 @@ export const useWallpapersStore = defineStore('wallpapers', () => {
     wallpapers.value = wallpapers.value.map((item) => (item.id === updated.id ? updated : item));
   }
 
+  function mergeItemSettingsPatch(
+    current: WallpaperItemSettingsPatchInput,
+    incoming: WallpaperItemSettingsPatchInput,
+  ): WallpaperItemSettingsPatchInput {
+    const merged: WallpaperItemSettingsPatchInput = {
+      ...current,
+      ...incoming,
+    };
+
+    if (current.properties || incoming.properties) {
+      return {
+        ...merged,
+        properties: {
+          ...current.properties,
+          ...incoming.properties,
+        },
+      };
+    }
+
+    return merged;
+  }
+
   function patchLocalWallpaperSettings(id: string, patch: WallpaperItemSettingsPatchInput): void {
     wallpapers.value = wallpapers.value.map((item) =>
       item.id === id
@@ -99,6 +121,7 @@ export const useWallpapersStore = defineStore('wallpapers', () => {
 
     const syncer = createPatchSyncer<WallpaperItemSettingsPatchInput, PanelWallpaperItem>({
       send: (patch, preview) => wallpapersApi.updateSettings(id, patch, { preview }),
+      mergePatch: mergeItemSettingsPatch,
       onSaved: (updated, _sentPatch, hasPending) => {
         if (!hasPending) {
           replaceWallpaperInList(updated);
