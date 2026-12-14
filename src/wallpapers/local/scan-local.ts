@@ -5,7 +5,7 @@ import {
   getErrorCode,
   mapWithConcurrency,
 } from '../../platform/fs-helpers.js';
-import { readProjectDir } from '../read-project-dir.js';
+import { readProjectDir } from '../project/read-project-dir.js';
 import type { ScannedWallpaperItem, WallpaperMediaType } from '../types.js';
 import {
   LOCAL_IMAGE_EXTENSION_LIST,

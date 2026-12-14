@@ -23,7 +23,7 @@ import {
   readProjectDir,
   readRawProjectJson,
   validateProjectDir,
-} from '../read-project-dir.js';
+} from '../project/read-project-dir.js';
 import type {
   ImageWallpaper,
   ScannedImageWallpaper,

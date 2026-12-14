@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { decompressLz4Block, openPkgReader } from '../../src/scene/index.js';
+import { decompressLz4Block, openPkgReader } from '../../../src/wallpapers/scene/index.js';
 
 const tempDirs: string[] = [];
 

@@ -48,10 +48,31 @@ export {
   PROJECT_JSON_FILE_NAME,
   readProjectDir,
   validateProjectDir,
-} from './read-project-dir.js';
+} from './project/read-project-dir.js';
 export type {
   ReadProjectDirOptions,
-} from './read-project-dir.js';
+} from './project/read-project-dir.js';
+export {
+  parseProjectProperties,
+} from './project/parse-properties.js';
+
+export {
+  MAX_LZ4_DECOMPRESSED_BYTES,
+  TEX_FLAG_CLAMP_UV,
+  TEX_FLAG_VIDEO_MP4,
+  TEX_HEADER_PEEK_BYTES,
+  decodeTexMip,
+  decompressLz4Block,
+  inspectTexHeader,
+  openPkgReader,
+} from './scene/index.js';
+export type {
+  DecodedTex,
+  PkgFile,
+  PkgReader,
+  TexHeader,
+  TexPixelFormat,
+} from './scene/index.js';
 
 export {
   createWallpaperCollection,
