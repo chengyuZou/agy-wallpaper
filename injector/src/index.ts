@@ -2,6 +2,7 @@ import type { InjectedWallpaperState } from '../../src/cdp/types';
 import { createWallpaperPanelLauncher } from './dom/panel-launcher';
 import { createWallpaperStage } from './dom/stage';
 import { createImageRenderer } from './renderers/image-renderer';
+import { createSceneRenderer } from './renderers/scene/scene-renderer';
 import type { WallpaperRenderer } from './renderers/types';
 import { createVideoRenderer } from './renderers/video-renderer';
 import { createWebRenderer } from './renderers/web-renderer';
@@ -40,6 +41,8 @@ function createRendererForState(state: InjectedWallpaperState): WallpaperRendere
       return createVideoRenderer(wallpaper.mediaUrl, wallpaper.settings);
     case 'web':
       return createWebRenderer(wallpaper.mediaUrl, wallpaper.settings);
+    case 'scene':
+      return createSceneRenderer(wallpaper.mediaUrl, wallpaper.settings);
   }
 }
 

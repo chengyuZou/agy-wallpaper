@@ -1,0 +1,421 @@
+import type { WallpaperItemSettings } from '../../../../src/wallpapers/settings/types';
+import type { WallpaperRenderer } from '../types';
+import { disposeLoadedTextureSources, loadScene } from './load-scene';
+import {
+  computeCoverViewHalfSize,
+  computeWorldTransform,
+  resolveBoolBinding,
+  resolveColorBinding,
+  resolveNumberBinding,
+} from './scene-math';
+import type { ResolvedNodeTransform } from './scene-math';
+import type { LoadedScene, SceneSoundTrack } from './types';
+import { createWebGLSceneStage } from './webgl-stage';
+
+const SCENE_READY_TIMEOUT_MS = 8000;
+const VIDEO_LAYER_WAIT_MS = 3000;
+const PARALLAX_SHIFT_FACTOR = 0.04;
+
+interface MountedAudioTrack {
+  readonly track: SceneSoundTrack;
+  readonly audio: HTMLAudioElement;
+  urlIndex: number;
+}
+
+function tryPlayMedia(media: HTMLMediaElement, allowMutedFallback: boolean): void {
+  if (document.hidden) {
+    return;
+  }
+
+  const playPromise = media.play();
+  if (playPromise && typeof playPromise.catch === 'function') {
+    void playPromise.catch(() => {
+      if (allowMutedFallback && !media.muted) {
+        media.muted = true;
+        void media.play().catch(() => {});
+      }
+    });
+  }
+}
+
+function waitForFirstVideoFrames(scene: LoadedScene, signal: AbortSignal): Promise<void> {
+  const videos: HTMLVideoElement[] = [];
+  for (const source of scene.textures.values()) {
+    if (source.kind === 'video') {
+      videos.push(source.video);
+    }
+  }
+  if (videos.length === 0) {
+    return Promise.resolve();
+  }
+
+  return new Promise<void>((resolve) => {
+    let remaining = videos.length;
+    let settled = false;
+
+    const finish = () => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(timer);
+      signal.removeEventListener('abort', finish);
+      resolve();
+    };
+
+    const onReady = () => {
+      remaining -= 1;
+      if (remaining <= 0) {
+        finish();
+      }
+    };
+
+    const timer = setTimeout(finish, VIDEO_LAYER_WAIT_MS);
+    signal.addEventListener('abort', finish, { once: true });
+
+    for (const video of videos) {
+      if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+        onReady();
+      } else {
+        video.addEventListener('loadeddata', onReady, { once: true });
+        video.addEventListener('error', onReady, { once: true });
+      }
+    }
+  });
+}
+
+export function createSceneRenderer(
+  sceneUrl: string,
+  initialState: WallpaperItemSettings,
+): WallpaperRenderer {
+  const stage = createWebGLSceneStage();
+  const element = stage ? stage.canvas : document.createElement('div');
+  if (!stage) {
+    element.className = 'agy-wallpaper-media';
+  }
+
+  const loadController = new AbortController();
+  let currentSettings: WallpaperItemSettings = initialState;
+  let scene: LoadedScene | null = null;
+  let audioTracks: MountedAudioTrack[] = [];
+  let destroyed = false;
+  let rafId: number | null = null;
+  let lastFrameTimeMs = 0;
+
+  // Normalized mouse position in [-1, 1] and smoothed parallax offset.
+  let targetMouseX = 0;
+  let targetMouseY = 0;
+  let currentMouseX = 0;
+  let currentMouseY = 0;
+
+  let settleReady!: (ready: boolean) => void;
+  let readySettled = false;
+  const ready = new Promise<boolean>((resolve) => {
+    settleReady = (value: boolean) => {
+      if (readySettled) {
+        return;
+      }
+      readySettled = true;
+      clearTimeout(readyTimeout);
+      resolve(value);
+    };
+  });
+  const readyTimeout = setTimeout(() => settleReady(false), SCENE_READY_TIMEOUT_MS);
+
+  function syncAudioTracks(): void {
+    if (!scene) {
+      return;
+    }
+
+    const transformCache = new Map<number, ResolvedNodeTransform>();
+    for (const mounted of audioTracks) {
+      const nodeTransform = computeWorldTransform(
+        mounted.track.nodeId,
+        scene.nodesById,
+        currentSettings.properties,
+        transformCache,
+      );
+      const isVisible = nodeTransform ? nodeTransform.visible : true;
+      const effectiveVolume = Math.min(1, Math.max(0, currentSettings.volume * mounted.track.volume));
+      mounted.audio.volume = effectiveVolume;
+      mounted.audio.muted = currentSettings.muted || !isVisible;
+
+      if (document.hidden || mounted.audio.muted || effectiveVolume <= 0) {
+        mounted.audio.pause();
+      } else if (mounted.audio.paused) {
+        tryPlayMedia(mounted.audio, false);
+      }
+    }
+  }
+
+  function syncVideoTexturesPlayback(): void {
+    if (!scene) {
+      return;
+    }
+    for (const source of scene.textures.values()) {
+      if (source.kind !== 'video') {
+        continue;
+      }
+      if (document.hidden) {
+        source.video.pause();
+      } else if (source.video.paused) {
+        tryPlayMedia(source.video, true);
+      }
+    }
+  }
+
+  let hasVideoTextures = false;
+
+  function isAnimationLoopNeeded(): boolean {
+    if (!scene) {
+      return false;
+    }
+    return (
+      hasVideoTextures ||
+      resolveBoolBinding(scene.parallaxEnabled, currentSettings.properties)
+    );
+  }
+
+  function renderFrame(nowMs: number): void {
+    if (destroyed || !stage || !scene) {
+      return;
+    }
+
+    const dtSec = lastFrameTimeMs > 0 ? Math.min(0.1, (nowMs - lastFrameTimeMs) / 1000) : 1 / 60;
+    lastFrameTimeMs = nowMs;
+
+    const parallaxEnabled = resolveBoolBinding(scene.parallaxEnabled, currentSettings.properties);
+    const parallaxAmount = resolveNumberBinding(scene.parallaxAmount, currentSettings.properties);
+    const parallaxDelay = resolveNumberBinding(scene.parallaxDelay, currentSettings.properties);
+
+    if (parallaxEnabled) {
+      const smoothRate = Math.min(1, dtSec / Math.max(0.02, parallaxDelay));
+      currentMouseX += (targetMouseX - currentMouseX) * smoothRate;
+      currentMouseY += (targetMouseY - currentMouseY) * smoothRate;
+    } else {
+      currentMouseX = 0;
+      currentMouseY = 0;
+    }
+
+    const rect = stage.canvas.getBoundingClientRect();
+    const cssWidth = rect.width > 0 ? rect.width : window.innerWidth;
+    const cssHeight = rect.height > 0 ? rect.height : window.innerHeight;
+    stage.resize(cssWidth, cssHeight);
+
+    const parallaxShiftX = parallaxEnabled
+      ? currentMouseX * scene.orthoWidth * PARALLAX_SHIFT_FACTOR * parallaxAmount
+      : 0;
+    const parallaxShiftY = parallaxEnabled
+      ? currentMouseY * scene.orthoHeight * PARALLAX_SHIFT_FACTOR * parallaxAmount
+      : 0;
+    const parallaxZoom = parallaxEnabled
+      ? 1 + 2 * PARALLAX_SHIFT_FACTOR * Math.abs(parallaxAmount)
+      : 1;
+
+    const viewHalfSize = computeCoverViewHalfSize(
+      scene.orthoWidth,
+      scene.orthoHeight,
+      cssWidth,
+      cssHeight,
+      scene.zoom * parallaxZoom,
+    );
+    const baseViewCenterX = scene.orthoWidth * 0.5;
+    const baseViewCenterY = scene.orthoHeight * 0.5;
+
+    stage.beginFrame(scene.clearColor);
+    const transformCache = new Map<number, ResolvedNodeTransform>();
+
+    for (const layer of scene.layers) {
+      const world = computeWorldTransform(
+        layer.nodeId,
+        scene.nodesById,
+        currentSettings.properties,
+        transformCache,
+      );
+      if (!world || !world.visible) {
+        continue;
+      }
+
+      const alpha = resolveNumberBinding(layer.alpha, currentSettings.properties);
+      if (alpha <= 0.001) {
+        continue;
+      }
+
+      const color = resolveColorBinding(layer.color, currentSettings.properties);
+      stage.drawLayer({
+        textureKey: layer.textureKey,
+        worldMatrix: world.matrix,
+        width: layer.width,
+        height: layer.height,
+        anchorOffset: layer.anchorOffset,
+        viewCenter: {
+          x: baseViewCenterX + parallaxShiftX * layer.parallaxDepth.x,
+          y: baseViewCenterY + parallaxShiftY * layer.parallaxDepth.y,
+        },
+        viewHalfSize,
+        color,
+        alpha,
+        blendMode: layer.blendMode,
+      });
+    }
+  }
+
+  function scheduleNextFrame(): void {
+    if (destroyed || document.hidden || rafId !== null || !isAnimationLoopNeeded()) {
+      return;
+    }
+    rafId = window.requestAnimationFrame((nowMs) => {
+      rafId = null;
+      renderFrame(nowMs);
+      scheduleNextFrame();
+    });
+  }
+
+  const handleMouseMove = (event: MouseEvent) => {
+    const width = Math.max(1, window.innerWidth);
+    const height = Math.max(1, window.innerHeight);
+    targetMouseX = (event.clientX / width) * 2 - 1;
+    // Flip Y so moving the pointer upward shifts +Y in scene orthographic coordinates.
+    targetMouseY = 1 - (event.clientY / height) * 2;
+  };
+
+  const handleVisibilityChange = () => {
+    if (destroyed) {
+      return;
+    }
+
+    if (document.hidden) {
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      lastFrameTimeMs = 0;
+    } else {
+      scheduleNextFrame();
+    }
+
+    syncVideoTexturesPlayback();
+    syncAudioTracks();
+  };
+
+  const resizeObserver =
+    stage && typeof ResizeObserver !== 'undefined'
+      ? new ResizeObserver(() => {
+          if (!destroyed && scene && !document.hidden) {
+            renderFrame(performance.now());
+          }
+        })
+      : null;
+
+  if (stage) {
+    window.addEventListener('mousemove', handleMouseMove, { passive: true });
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    resizeObserver?.observe(stage.canvas);
+
+    void (async () => {
+      const loaded = await loadScene(sceneUrl, loadController.signal);
+      if (destroyed || !loaded) {
+        if (loaded) {
+          disposeLoadedTextureSources(loaded.textures);
+        }
+        settleReady(false);
+        return;
+      }
+
+      scene = loaded;
+      hasVideoTextures = Array.from(loaded.textures.values()).some(
+        (source) => source.kind === 'video',
+      );
+      stage.uploadTextures(loaded.textures);
+      syncVideoTexturesPlayback();
+
+      // Mount scene audio tracks (supporting multi-clip playlist rotation).
+      audioTracks = loaded.sounds.map((track) => {
+        const audio = document.createElement('audio');
+        audio.preload = 'auto';
+        audio.loop = track.loop && track.urls.length === 1;
+        audio.src = track.urls[0]!;
+        const mounted: MountedAudioTrack = { track, audio, urlIndex: 0 };
+        if (track.urls.length > 1) {
+          audio.addEventListener('ended', () => {
+            if (destroyed) {
+              return;
+            }
+            mounted.urlIndex = (mounted.urlIndex + 1) % track.urls.length;
+            if (mounted.urlIndex === 0 && !track.loop) {
+              return;
+            }
+            audio.src = track.urls[mounted.urlIndex]!;
+            syncAudioTracks();
+          });
+        }
+        return mounted;
+      });
+      syncAudioTracks();
+
+      await waitForFirstVideoFrames(loaded, loadController.signal);
+      if (destroyed) {
+        return;
+      }
+
+      renderFrame(performance.now());
+      settleReady(true);
+      scheduleNextFrame();
+    })();
+  } else {
+    settleReady(false);
+  }
+
+  return {
+    element,
+    ready,
+    update(nextState: WallpaperItemSettings) {
+      if (destroyed) {
+        return;
+      }
+      currentSettings = nextState;
+      syncAudioTracks();
+      if (scene && !document.hidden) {
+        renderFrame(performance.now());
+        if (isAnimationLoopNeeded()) {
+          scheduleNextFrame();
+        } else if (rafId !== null) {
+          window.cancelAnimationFrame(rafId);
+          rafId = null;
+        }
+      }
+    },
+    destroy() {
+      if (destroyed) {
+        return;
+      }
+      destroyed = true;
+      loadController.abort();
+      settleReady(false);
+
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+
+      window.removeEventListener('mousemove', handleMouseMove);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      resizeObserver?.disconnect();
+
+      for (const mounted of audioTracks) {
+        mounted.audio.pause();
+        mounted.audio.removeAttribute('src');
+        mounted.audio.load();
+      }
+      audioTracks = [];
+
+      if (scene) {
+        disposeLoadedTextureSources(scene.textures);
+        scene = null;
+      }
+
+      stage?.dispose();
+      element.remove();
+    },
+  };
+}
