@@ -8,6 +8,8 @@ import { createVideoRenderer } from './renderers/video-renderer';
 import { createWebRenderer } from './renderers/web-renderer';
 
 const CROSSFADE_DURATION_MS = 320;
+// Grace period before auto-removing the injected wallpaper after the sidecar heartbeat drops.
+const HEARTBEAT_DISCONNECT_GRACE_MS = 1500;
 
 interface MountedFrame {
   // Composite identity ("id|mediaType|mediaUrl") so in-place audio/CSS updates do not reload the same wallpaper.
@@ -56,6 +58,67 @@ export function createWallpaperController(): AgyWallpaperController {
   // Frames already fading out; kept here so destroy() or a disable toggle can cancel their timers and remove them immediately.
   const retiringFrames = new Set<MountedFrame>();
   let transitionSequence = 0;
+  // SSE connection to the sidecar's /heartbeat endpoint so hard-killing the plugin on Windows still cleans up DOM.
+  let heartbeatSource: EventSource | null = null;
+  let heartbeatUrl: string | null = null;
+  let disconnectCleanupTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function stopHeartbeat(): void {
+    if (disconnectCleanupTimer !== null) {
+      clearTimeout(disconnectCleanupTimer);
+      disconnectCleanupTimer = null;
+    }
+    if (heartbeatSource) {
+      heartbeatSource.close();
+      heartbeatSource = null;
+    }
+    heartbeatUrl = null;
+  }
+
+  function syncHeartbeat(panelUrl: string): void {
+    if (typeof EventSource === 'undefined') {
+      return;
+    }
+
+    let nextUrl: string;
+    try {
+      nextUrl = new URL('/heartbeat', panelUrl).toString();
+    } catch {
+      return;
+    }
+
+    if (heartbeatSource && heartbeatUrl === nextUrl) {
+      return;
+    }
+
+    stopHeartbeat();
+    heartbeatUrl = nextUrl;
+
+    const source = new EventSource(nextUrl);
+    heartbeatSource = source;
+
+    source.onopen = () => {
+      if (heartbeatSource !== source) {
+        return;
+      }
+      if (disconnectCleanupTimer !== null) {
+        clearTimeout(disconnectCleanupTimer);
+        disconnectCleanupTimer = null;
+      }
+    };
+
+    source.onerror = () => {
+      if (heartbeatSource !== source || disconnectCleanupTimer !== null) {
+        return;
+      }
+      disconnectCleanupTimer = setTimeout(() => {
+        disconnectCleanupTimer = null;
+        if (heartbeatSource === source && source.readyState !== EventSource.OPEN) {
+          destroy();
+        }
+      }, HEARTBEAT_DISCONNECT_GRACE_MS);
+    };
+  }
 
   function disposeFrame(frame: MountedFrame): void {
     if (frame.retireTimer !== null) {
@@ -94,6 +157,7 @@ export function createWallpaperController(): AgyWallpaperController {
   }
 
   function apply(state: InjectedWallpaperState): void {
+    syncHeartbeat(state.panelUrl);
     // Keep the sidebar Wallpapers button available even when wallpaper rendering is disabled.
     panelLauncher.syncPanelUrl(state.panelUrl);
 
@@ -197,6 +261,7 @@ export function createWallpaperController(): AgyWallpaperController {
   }
 
   function destroy(): void {
+    stopHeartbeat();
     transitionSequence += 1;
     disposeAllFrames();
     stage.unmount();

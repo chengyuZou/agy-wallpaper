@@ -47,7 +47,16 @@ export function createVideoRenderer(
     }
   };
 
+  const handleReadyToPlay = () => {
+    if (!destroyed && !document.hidden && video.paused) {
+      tryPlay();
+    }
+  };
+
   document.addEventListener('visibilitychange', handleVisibilityChange);
+  // Retry play once media data is buffered in the mounted DOM so 4K videos never stall on frame 0.
+  video.addEventListener('loadeddata', handleReadyToPlay);
+  video.addEventListener('canplay', handleReadyToPlay);
 
   const readyHandle = waitForElementReady(video, ['loadeddata', 'canplay'], VIDEO_READY_TIMEOUT_MS);
 
@@ -75,6 +84,8 @@ export function createVideoRenderer(
       destroyed = true;
       readyHandle.cancel();
       document.removeEventListener('visibilitychange', handleVisibilityChange);
+      video.removeEventListener('loadeddata', handleReadyToPlay);
+      video.removeEventListener('canplay', handleReadyToPlay);
       video.pause();
       video.removeAttribute('src');
       // Calling load() after clearing src immediately aborts in-flight HTTP Range streams.

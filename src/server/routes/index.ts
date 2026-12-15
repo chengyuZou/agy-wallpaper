@@ -63,8 +63,75 @@ function isAllowedLocalOrigin(
   return /^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d{1,5})?$/.test(normalized);
 }
 
-function isMediaPath(pathname: string): boolean {
-  return pathname.startsWith('/media/');
+const HEARTBEAT_PING_INTERVAL_MS = 15_000;
+const HEARTBEAT_ENCODER = new TextEncoder();
+
+function isCrossOriginReadPath(pathname: string): boolean {
+  return pathname.startsWith('/media/') || pathname === '/heartbeat';
+}
+
+// Read-only SSE keepalive stream consumed by the injected window script so disabling/killing the
+// sidecar on Windows (where SIGTERM does not run) triggers automatic DOM cleanup in the host window.
+function createHeartbeatResponse(signal: AbortSignal): Response {
+  let pingTimer: ReturnType<typeof setInterval> | null = null;
+  let closed = false;
+
+  const stopTimer = () => {
+    closed = true;
+    if (pingTimer !== null) {
+      clearInterval(pingTimer);
+      pingTimer = null;
+    }
+  };
+
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      const enqueueComment = (comment: string) => {
+        if (closed) {
+          return;
+        }
+        try {
+          controller.enqueue(HEARTBEAT_ENCODER.encode(`: ${comment}\n\n`));
+        } catch {
+          stopTimer();
+        }
+      };
+
+      enqueueComment('connected');
+      pingTimer = setInterval(() => enqueueComment('ping'), HEARTBEAT_PING_INTERVAL_MS);
+      if (typeof pingTimer.unref === 'function') {
+        pingTimer.unref();
+      }
+
+      const handleAbort = () => {
+        stopTimer();
+        try {
+          controller.close();
+        } catch {
+          // Stream may already be closed by the client.
+        }
+      };
+
+      if (signal.aborted) {
+        handleAbort();
+      } else {
+        signal.addEventListener('abort', handleAbort, { once: true });
+      }
+    },
+    cancel() {
+      stopTimer();
+    },
+  });
+
+  return new Response(stream, {
+    status: 200,
+    headers: {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-store',
+      Connection: 'keep-alive',
+      'Access-Control-Allow-Origin': '*',
+    },
+  });
 }
 
 function resolveSafeUiFilePath(uiDistDir: string, pathname: string): string | null {
@@ -105,9 +172,9 @@ function createApiRoutes(context: RouteContext) {
       '*',
       cors({
         origin: (origin, c) => {
-          // Read-only /media/* routes are fetched cross-origin by sandboxed web iframes and the
-          // Antigravity WebGL2 scene injector (vscode-file://); /api/* stays restricted to localhost.
-          if (isMediaPath(c.req.path)) {
+          // Read-only /media/* and /heartbeat routes are fetched cross-origin by sandboxed web iframes
+          // and the Antigravity window injector; /api/* stays restricted to localhost.
+          if (isCrossOriginReadPath(c.req.path)) {
             return '*';
           }
           const allowedPort = context.getAllowedPort?.() ?? null;
@@ -124,6 +191,7 @@ function createApiRoutes(context: RouteContext) {
         ],
       }),
     )
+    .get('/heartbeat', (c) => createHeartbeatResponse(c.req.raw.signal))
     .route('/api/status', createSystemStatusRoutes(context))
     .route('/api/settings', createSettingsRoutes(context))
     .route('/api/wallpapers', createWallpaperRoutes(context))

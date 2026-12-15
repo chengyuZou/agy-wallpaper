@@ -4,11 +4,19 @@
   "private": true,
   "type": "module",
   "description": "Dynamic and static wallpaper plugin for Antigravity.",
+  "license": "MIT",
+  "author": "chengyuZou",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/chengyuZou/agy-wallpaper.git"
+  },
   "engines": {
     "node": ">=22"
   },
   "scripts": {
     "build": "node scripts/build.mjs",
+    "start": "node dist/sidecar.js",
+    "pack:release": "node scripts/pack-release.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p injector/tsconfig.json --noEmit && vue-tsc -p ui/tsconfig.json --noEmit",
     "test": "vitest run",
     "dev:ui": "vite --config ui/vite.config.ts"

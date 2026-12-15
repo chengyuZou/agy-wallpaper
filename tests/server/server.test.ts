@@ -155,6 +155,20 @@ describe('startWallpaperServer', () => {
     expect(statusRes.headers.get(SIDECAR_IDENTITY_HEADER)).toBe(SIDECAR_IDENTITY_VALUE);
     expect(await statusRes.json()).toEqual(cdpStatus);
 
+    const heartbeatController = new AbortController();
+    const heartbeatRes = await fetch(`${server.baseUrl}/heartbeat`, {
+      headers: { Origin: 'vscode-file://vscode-app' },
+      signal: heartbeatController.signal,
+    });
+    expect(heartbeatRes.status).toBe(200);
+    expect(heartbeatRes.headers.get('content-type')).toContain('text/event-stream');
+    expect(heartbeatRes.headers.get('access-control-allow-origin')).toBe('*');
+    const heartbeatReader = heartbeatRes.body?.getReader();
+    const firstChunk = await heartbeatReader?.read();
+    expect(new TextDecoder().decode(firstChunk?.value)).toContain('connected');
+    heartbeatController.abort();
+    await heartbeatReader?.cancel().catch(() => {});
+
     // 2. Import via JSON path list + raw file upload.
     const batchImportRes = await fetch(`${server.baseUrl}/api/wallpapers/import`, {
       method: 'POST',
