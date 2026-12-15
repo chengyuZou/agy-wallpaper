@@ -148,6 +148,62 @@ export function parseColorBinding(raw: unknown, fallback: Vec3): ScenePropertyBi
   return parseVec3Binding(raw, fallback);
 }
 
+// Parses a shader constant value from effect/material JSON, preserving optional { user, value } binding.
+export function parseUniformValueBinding(raw: unknown): ScenePropertyBinding<number | string> | null {
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    return { propertyKey: null, condition: null, defaultValue: raw };
+  }
+  if (typeof raw === 'string') {
+    return { propertyKey: null, condition: null, defaultValue: raw };
+  }
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    const record = raw as { user?: unknown; value?: unknown };
+    const { propertyKey, condition } = parseUserReference(record.user);
+    if (typeof record.value === 'number' && Number.isFinite(record.value)) {
+      return { propertyKey, condition, defaultValue: record.value };
+    }
+    if (typeof record.value === 'string') {
+      return { propertyKey, condition, defaultValue: record.value };
+    }
+    if (typeof record.value === 'boolean') {
+      return { propertyKey, condition, defaultValue: record.value ? 1 : 0 };
+    }
+  }
+  return null;
+}
+
+export function resolveUniformValueBinding(
+  binding: ScenePropertyBinding<number | string>,
+  properties: SceneUserProperties,
+): number | string {
+  if (!binding.propertyKey) {
+    return binding.defaultValue;
+  }
+
+  const value = properties[binding.propertyKey];
+  if (value === undefined) {
+    return binding.defaultValue;
+  }
+
+  if (binding.condition !== null) {
+    const matched = binding.condition.startsWith('!')
+      ? String(value) !== binding.condition.slice(1)
+      : String(value) === binding.condition;
+    return matched ? 1 : 0;
+  }
+
+  if (typeof value === 'boolean') {
+    return value ? 1 : 0;
+  }
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return value;
+  }
+  if (typeof value === 'string') {
+    return value;
+  }
+  return binding.defaultValue;
+}
+
 export function resolveBoolBinding(
   binding: ScenePropertyBinding<boolean>,
   properties: SceneUserProperties,

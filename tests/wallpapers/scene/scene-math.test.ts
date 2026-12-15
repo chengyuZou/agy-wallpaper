@@ -4,9 +4,11 @@ import {
   computeWorldTransform,
   parseBoolBinding,
   parseNumberBinding,
+  parseUniformValueBinding,
   parseVec3Binding,
   resolveBoolBinding,
   resolveNumberBinding,
+  resolveUniformValueBinding,
   resolveVec3Binding,
 } from '../../../injector/src/renderers/scene/scene-math.js';
 import type { SceneTransformNode } from '../../../injector/src/renderers/scene/scene-math.js';
@@ -51,6 +53,15 @@ describe('scene property bindings', () => {
     );
     expect(resolveVec3Binding(scaleSlider, {})).toEqual({ x: 1, y: 1, z: 1 });
     expect(resolveVec3Binding(scaleSlider, { charSize: 1.5 })).toEqual({ x: 1.5, y: 1.5, z: 1.5 });
+
+    const shaderSpeed = parseUniformValueBinding({ user: 'waveSpeed', value: 1.2 });
+    expect(shaderSpeed).not.toBeNull();
+    expect(resolveUniformValueBinding(shaderSpeed!, {})).toBe(1.2);
+    expect(resolveUniformValueBinding(shaderSpeed!, { waveSpeed: 2.5 })).toBe(2.5);
+
+    const shaderColor = parseUniformValueBinding({ user: 'tint', value: '1 0.5 0' });
+    expect(resolveUniformValueBinding(shaderColor!, {})).toBe('1 0.5 0');
+    expect(resolveUniformValueBinding(shaderColor!, { tint: '0 1 0.5' })).toBe('0 1 0.5');
   });
 });
 

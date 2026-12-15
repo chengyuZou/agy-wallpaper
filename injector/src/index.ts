@@ -2,7 +2,7 @@ import type { InjectedWallpaperState } from '../../src/cdp/types';
 import { createWallpaperPanelLauncher } from './dom/panel-launcher';
 import { createWallpaperStage } from './dom/stage';
 import { createImageRenderer } from './renderers/image-renderer';
-import { createSceneRenderer } from './renderers/scene/scene-renderer';
+import { createSceneRenderer } from './renderers/scene';
 import type { WallpaperRenderer } from './renderers/types';
 import { createVideoRenderer } from './renderers/video-renderer';
 import { createWebRenderer } from './renderers/web-renderer';

@@ -1,10 +1,17 @@
+import { createWebGLEffectPipeline } from '../effects/effect-pipeline';
+import type { EffectRunContext, GpuTextureRef } from '../effects/effect-pipeline';
 import type {
   LoadedTextureSource,
   SceneBlendMode,
+  SceneLayerEffect,
+  SceneLayerKind,
   SceneTexPixelFormat,
+  SceneUserProperties,
   Vec2,
   Vec3,
-} from './types';
+} from '../types';
+import { createWebGLFboPool } from './fbo-pool';
+import type { FboTarget } from './fbo-pool';
 
 // Swizzle modes passed to the fragment shader so R8/RG88 grayscale masks do not render as solid red.
 const TEX_SWIZZLE_RGBA = 0;
@@ -23,6 +30,7 @@ uniform vec2 uAnchorOffset;
 uniform vec2 uViewCenter;
 uniform vec2 uViewHalfSize;
 uniform vec2 uUvScale;
+uniform float uFlipY;
 
 out vec2 vUv;
 
@@ -30,7 +38,7 @@ void main() {
   vec2 localPos = (aPosition + uAnchorOffset) * uLayerSize;
   vec3 worldPos = uWorldMatrix * vec3(localPos, 1.0);
   vec2 ndc = (worldPos.xy - uViewCenter) / uViewHalfSize;
-  gl_Position = vec4(ndc, 0.0, 1.0);
+  gl_Position = vec4(ndc.x, ndc.y * uFlipY, 0.0, 1.0);
   vUv = aUv * uUvScale;
 }
 `;
@@ -76,6 +84,10 @@ const QUAD_VERTICES = new Float32Array([
 
 interface GpuTextureEntry {
   readonly texture: WebGLTexture;
+  width: number;
+  height: number;
+  imageWidth: number;
+  imageHeight: number;
   readonly uvScale: Vec2;
   readonly swizzle: number;
   readonly video: HTMLVideoElement | null;
@@ -83,25 +95,36 @@ interface GpuTextureEntry {
   hasVideoFrame: boolean;
 }
 
+export interface FrameEffectState {
+  readonly timeSec: number;
+  readonly pointerNormalized: Vec2;
+  readonly parallaxPosition: Vec2;
+  readonly properties: SceneUserProperties;
+}
+
 export interface DrawLayerParams {
-  readonly textureKey: string;
-  readonly worldMatrix: Float32Array;
-  readonly width: number;
-  readonly height: number;
-  readonly anchorOffset: Vec2;
-  readonly viewCenter: Vec2;
-  readonly viewHalfSize: Vec2;
-  readonly color: Vec3;
-  readonly alpha: number;
-  readonly blendMode: SceneBlendMode;
+  layerKind: SceneLayerKind;
+  copyBackground: boolean;
+  textureKey: string | null;
+  worldMatrix: Float32Array;
+  width: number;
+  height: number;
+  anchorOffset: Vec2;
+  viewCenter: Vec2;
+  viewHalfSize: Vec2;
+  color: Vec3;
+  alpha: number;
+  blendMode: SceneBlendMode;
+  activeEffects: readonly SceneLayerEffect[];
 }
 
 export interface WebGLSceneStage {
   readonly canvas: HTMLCanvasElement;
   resize(cssWidth: number, cssHeight: number): void;
   uploadTextures(sources: ReadonlyMap<string, LoadedTextureSource>): void;
-  beginFrame(clearColor: Vec3): void;
+  beginFrame(clearColor: Vec3, useSceneFbo: boolean, effectState: FrameEffectState): void;
   drawLayer(params: DrawLayerParams): void;
+  endFrame(): void;
   hasReadyVideoTextures(): boolean;
   dispose(): void;
 }
@@ -188,6 +211,50 @@ function clampRatio(numerator: number, denominator: number): number {
   return Math.min(1, numerator / denominator);
 }
 
+function computeLayerSceneUvBounds(params: DrawLayerParams): {
+  readonly uvMin: Vec2;
+  readonly uvSize: Vec2;
+} {
+  const m = params.worldMatrix;
+  const ax = params.anchorOffset.x;
+  const ay = params.anchorOffset.y;
+  let minU = Infinity;
+  let minV = Infinity;
+  let maxU = -Infinity;
+  let maxV = -Infinity;
+
+  const corners: readonly [number, number][] = [
+    [-0.5, -0.5],
+    [0.5, -0.5],
+    [-0.5, 0.5],
+    [0.5, 0.5],
+  ];
+
+  for (const [cx, cy] of corners) {
+    const lx = (cx + ax) * params.width;
+    const ly = (cy + ay) * params.height;
+    const wx = m[0]! * lx + m[3]! * ly + m[6]!;
+    const wy = m[1]! * lx + m[4]! * ly + m[7]!;
+    const u = ((wx - params.viewCenter.x) / params.viewHalfSize.x + 1) * 0.5;
+    // Scene FBO stores visual top at V = 0 (uFlipY = -1).
+    const v = (-(wy - params.viewCenter.y) / params.viewHalfSize.y + 1) * 0.5;
+    if (u < minU) minU = u;
+    if (u > maxU) maxU = u;
+    if (v < minV) minV = v;
+    if (v > maxV) maxV = v;
+  }
+
+  // Do not clamp UV bounds to [0, 1]: compose layers extending past the viewport must still
+  // map every visible pixel 1:1 to its screen position, letting CLAMP_TO_EDGE fill out-of-bounds pixels.
+  return {
+    uvMin: { x: minU, y: minV },
+    uvSize: {
+      x: Math.max(0.0001, maxU - minU),
+      y: Math.max(0.0001, maxV - minV),
+    },
+  };
+}
+
 export function createWebGLSceneStage(): WebGLSceneStage | null {
   const canvas = document.createElement('canvas');
   canvas.className = 'agy-wallpaper-media';
@@ -226,6 +293,9 @@ export function createWebGLSceneStage(): WebGLSceneStage | null {
   gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 16, 8);
   gl.bindVertexArray(null);
 
+  const fboPool = createWebGLFboPool(gl);
+  const effectPipeline = createWebGLEffectPipeline(gl, fboPool);
+
   const s3tc = gl.getExtension('WEBGL_compressed_texture_s3tc');
   const gpuTextures = new Map<string, GpuTextureEntry>();
 
@@ -235,13 +305,44 @@ export function createWebGLSceneStage(): WebGLSceneStage | null {
   const uViewCenter = gl.getUniformLocation(program, 'uViewCenter');
   const uViewHalfSize = gl.getUniformLocation(program, 'uViewHalfSize');
   const uUvScale = gl.getUniformLocation(program, 'uUvScale');
+  const uFlipY = gl.getUniformLocation(program, 'uFlipY');
   const uTexture = gl.getUniformLocation(program, 'uTexture');
   const uColor = gl.getUniformLocation(program, 'uColor');
   const uAlpha = gl.getUniformLocation(program, 'uAlpha');
   const uTexSwizzle = gl.getUniformLocation(program, 'uTexSwizzle');
 
   let activeBlendMode: SceneBlendMode | null = null;
+  let frameTargetFbo: FboTarget | null = null;
+  let frameFlipY = 1;
+  let currentEffectState: FrameEffectState = {
+    timeSec: 0,
+    pointerNormalized: { x: 0.5, y: 0.5 },
+    parallaxPosition: { x: 0.5, y: 0.5 },
+    properties: {},
+  };
   let disposed = false;
+
+  const lookupTextureRef = (key: string): GpuTextureRef | null => {
+    const entry = gpuTextures.get(key);
+    return entry ?? null;
+  };
+
+  function bindStageCompositeTarget(): void {
+    const context = gl!;
+    if (frameTargetFbo) {
+      context.bindFramebuffer(context.FRAMEBUFFER, frameTargetFbo.framebuffer);
+      context.viewport(0, 0, frameTargetFbo.width, frameTargetFbo.height);
+    } else {
+      context.bindFramebuffer(context.FRAMEBUFFER, null);
+      context.viewport(0, 0, canvas.width, canvas.height);
+    }
+    context.useProgram(program);
+    context.bindVertexArray(vao);
+    context.activeTexture(context.TEXTURE0);
+    context.uniform1i(uTexture, 0);
+    context.uniform1f(uFlipY, frameFlipY);
+    activeBlendMode = null;
+  }
 
   function applyBlendMode(mode: SceneBlendMode): void {
     if (activeBlendMode === mode) {
@@ -337,6 +438,10 @@ export function createWebGLSceneStage(): WebGLSceneStage | null {
         );
         gpuTextures.set(key, {
           texture,
+          width: Math.max(1, source.width),
+          height: Math.max(1, source.height),
+          imageWidth: Math.max(1, source.imageWidth),
+          imageHeight: Math.max(1, source.imageHeight),
           uvScale: { x: 1, y: 1 },
           swizzle: TEX_SWIZZLE_RGBA,
           video: source.video,
@@ -364,6 +469,10 @@ export function createWebGLSceneStage(): WebGLSceneStage | null {
         source.bitmap.close();
         gpuTextures.set(key, {
           texture,
+          width: source.width,
+          height: source.height,
+          imageWidth: source.imageWidth,
+          imageHeight: source.imageHeight,
           uvScale,
           swizzle: TEX_SWIZZLE_RGBA,
           video: null,
@@ -397,6 +506,10 @@ export function createWebGLSceneStage(): WebGLSceneStage | null {
         );
         gpuTextures.set(key, {
           texture,
+          width: source.width,
+          height: source.height,
+          imageWidth: source.imageWidth,
+          imageHeight: source.imageHeight,
           uvScale,
           swizzle: TEX_SWIZZLE_RGBA,
           video: null,
@@ -421,6 +534,10 @@ export function createWebGLSceneStage(): WebGLSceneStage | null {
         );
         gpuTextures.set(key, {
           texture,
+          width: source.width,
+          height: source.height,
+          imageWidth: source.imageWidth,
+          imageHeight: source.imageHeight,
           uvScale,
           swizzle: TEX_SWIZZLE_RG88,
           video: null,
@@ -445,6 +562,10 @@ export function createWebGLSceneStage(): WebGLSceneStage | null {
         );
         gpuTextures.set(key, {
           texture,
+          width: source.width,
+          height: source.height,
+          imageWidth: source.imageWidth,
+          imageHeight: source.imageHeight,
           uvScale,
           swizzle: TEX_SWIZZLE_R8,
           video: null,
@@ -468,6 +589,10 @@ export function createWebGLSceneStage(): WebGLSceneStage | null {
       );
       gpuTextures.set(key, {
         texture,
+        width: source.width,
+        height: source.height,
+        imageWidth: source.imageWidth,
+        imageHeight: source.imageHeight,
         uvScale,
         swizzle: TEX_SWIZZLE_RGBA,
         video: null,
@@ -479,22 +604,155 @@ export function createWebGLSceneStage(): WebGLSceneStage | null {
     context.bindTexture(context.TEXTURE_2D, null);
   }
 
-  function beginFrame(clearColor: Vec3): void {
+  function buildEffectContext(): EffectRunContext {
+    return {
+      timeSec: currentEffectState.timeSec,
+      pointerNormalized: currentEffectState.pointerNormalized,
+      parallaxPosition: currentEffectState.parallaxPosition,
+      screenSize: { x: canvas.width, y: canvas.height },
+      properties: currentEffectState.properties,
+      getTexture: lookupTextureRef,
+    };
+  }
+
+  function beginFrame(clearColor: Vec3, useSceneFbo: boolean, effectState: FrameEffectState): void {
     if (disposed) {
       return;
     }
 
+    currentEffectState = effectState;
+    frameTargetFbo =
+      useSceneFbo && effectPipeline ? fboPool.acquireSceneFbo(canvas.width, canvas.height) : null;
+    // When rendering into sceneFbo, flip Y so scene top lands at FBO V = 0, matching .tex masks.
+    frameFlipY = frameTargetFbo ? -1 : 1;
+
+    bindStageCompositeTarget();
     const context = gl!;
     context.clearColor(clearColor.x, clearColor.y, clearColor.z, 1);
     context.clear(context.COLOR_BUFFER_BIT);
-    context.useProgram(program);
-    context.bindVertexArray(vao);
+  }
+
+  function drawQuadWithTexture(
+    texture: WebGLTexture,
+    uvScaleX: number,
+    uvScaleY: number,
+    swizzle: number,
+    params: DrawLayerParams,
+  ): void {
+    const context = gl!;
     context.activeTexture(context.TEXTURE0);
-    context.uniform1i(uTexture, 0);
+    context.bindTexture(context.TEXTURE_2D, texture);
+
+    applyBlendMode(params.blendMode);
+    context.uniformMatrix3fv(uWorldMatrix, false, params.worldMatrix);
+    context.uniform2f(uLayerSize, params.width, params.height);
+    context.uniform2f(uAnchorOffset, params.anchorOffset.x, params.anchorOffset.y);
+    context.uniform2f(uViewCenter, params.viewCenter.x, params.viewCenter.y);
+    context.uniform2f(uViewHalfSize, params.viewHalfSize.x, params.viewHalfSize.y);
+    context.uniform2f(uUvScale, uvScaleX, uvScaleY);
+    context.uniform3f(uColor, params.color.x, params.color.y, params.color.z);
+    context.uniform1f(uAlpha, params.alpha);
+    context.uniform1i(uTexSwizzle, swizzle);
+
+    context.drawArrays(context.TRIANGLE_STRIP, 0, 4);
   }
 
   function drawLayer(params: DrawLayerParams): void {
     if (disposed) {
+      return;
+    }
+
+    if (params.layerKind === 'fullscreen') {
+      if (!effectPipeline || !frameTargetFbo || params.activeEffects.length === 0) {
+        return;
+      }
+      const snapshot = fboPool.acquireSceneSnapshot(frameTargetFbo.width, frameTargetFbo.height);
+      if (!snapshot) {
+        return;
+      }
+      effectPipeline.blitToFramebuffer(
+        frameTargetFbo.texture,
+        false,
+        snapshot.framebuffer,
+        snapshot.width,
+        snapshot.height,
+      );
+      const snapshotRef: GpuTextureRef = {
+        texture: snapshot.texture,
+        width: snapshot.width,
+        height: snapshot.height,
+        imageWidth: snapshot.width,
+        imageHeight: snapshot.height,
+        uvScale: { x: 1, y: 1 },
+        swizzle: TEX_SWIZZLE_RGBA,
+      };
+      const result = effectPipeline.runLayerEffects(
+        snapshotRef,
+        frameTargetFbo.width,
+        frameTargetFbo.height,
+        params.activeEffects,
+        buildEffectContext(),
+      );
+      if (result) {
+        effectPipeline.blitToFramebuffer(
+          result.texture,
+          false,
+          frameTargetFbo.framebuffer,
+          frameTargetFbo.width,
+          frameTargetFbo.height,
+        );
+      }
+      bindStageCompositeTarget();
+      return;
+    }
+
+    if (params.layerKind === 'compose') {
+      if (!effectPipeline || params.activeEffects.length === 0) {
+        return;
+      }
+
+      let sourceRef: GpuTextureRef | null = null;
+      let targetW = Math.max(1, Math.round(params.width));
+      let targetH = Math.max(1, Math.round(params.height));
+
+      if (params.copyBackground && frameTargetFbo) {
+        const { uvMin, uvSize } = computeLayerSceneUvBounds(params);
+        const rawW = Math.max(1, Math.round(frameTargetFbo.width * uvSize.x));
+        const rawH = Math.max(1, Math.round(frameTargetFbo.height * uvSize.y));
+        const maxSide = Math.max(rawW, rawH);
+        const capScale = maxSide > 2048 ? 2048 / maxSide : 1;
+        targetW = Math.max(1, Math.round(rawW * capScale));
+        targetH = Math.max(1, Math.round(rawH * capScale));
+        const snapshot = fboPool.acquireSceneSnapshot(targetW, targetH);
+        if (snapshot) {
+          effectPipeline.copySceneRegionToFbo(frameTargetFbo, snapshot, uvMin, uvSize);
+          sourceRef = {
+            texture: snapshot.texture,
+            width: snapshot.width,
+            height: snapshot.height,
+            imageWidth: snapshot.width,
+            imageHeight: snapshot.height,
+            uvScale: { x: 1, y: 1 },
+            swizzle: TEX_SWIZZLE_RGBA,
+          };
+        }
+      }
+
+      const result = effectPipeline.runLayerEffects(
+        sourceRef,
+        targetW,
+        targetH,
+        params.activeEffects,
+        buildEffectContext(),
+      );
+      bindStageCompositeTarget();
+      if (result) {
+        drawQuadWithTexture(result.texture, 1, 1, TEX_SWIZZLE_RGBA, params);
+      }
+      return;
+    }
+
+    if (!params.textureKey) {
       return;
     }
 
@@ -504,14 +762,14 @@ export function createWebGLSceneStage(): WebGLSceneStage | null {
     }
 
     const context = gl!;
-    context.bindTexture(context.TEXTURE_2D, gpuTex.texture);
-
     if (gpuTex.video) {
       if (gpuTex.video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
         return;
       }
       // Only upload a new GPU texture copy when the video clock advances to a fresh frame.
       if (!gpuTex.hasVideoFrame || gpuTex.video.currentTime !== gpuTex.lastUploadedVideoTime) {
+        context.activeTexture(context.TEXTURE0);
+        context.bindTexture(context.TEXTURE_2D, gpuTex.texture);
         context.texImage2D(
           context.TEXTURE_2D,
           0,
@@ -520,23 +778,53 @@ export function createWebGLSceneStage(): WebGLSceneStage | null {
           context.UNSIGNED_BYTE,
           gpuTex.video,
         );
+        if (gpuTex.video.videoWidth > 0 && gpuTex.video.videoHeight > 0) {
+          gpuTex.width = gpuTex.video.videoWidth;
+          gpuTex.height = gpuTex.video.videoHeight;
+          gpuTex.imageWidth = gpuTex.video.videoWidth;
+          gpuTex.imageHeight = gpuTex.video.videoHeight;
+        }
         gpuTex.lastUploadedVideoTime = gpuTex.video.currentTime;
         gpuTex.hasVideoFrame = true;
       }
     }
 
-    applyBlendMode(params.blendMode);
-    context.uniformMatrix3fv(uWorldMatrix, false, params.worldMatrix);
-    context.uniform2f(uLayerSize, params.width, params.height);
-    context.uniform2f(uAnchorOffset, params.anchorOffset.x, params.anchorOffset.y);
-    context.uniform2f(uViewCenter, params.viewCenter.x, params.viewCenter.y);
-    context.uniform2f(uViewHalfSize, params.viewHalfSize.x, params.viewHalfSize.y);
-    context.uniform2f(uUvScale, gpuTex.uvScale.x, gpuTex.uvScale.y);
-    context.uniform3f(uColor, params.color.x, params.color.y, params.color.z);
-    context.uniform1f(uAlpha, params.alpha);
-    context.uniform1i(uTexSwizzle, gpuTex.swizzle);
+    if (params.activeEffects.length > 0 && effectPipeline) {
+      const result = effectPipeline.runLayerEffects(
+        gpuTex,
+        gpuTex.imageWidth,
+        gpuTex.imageHeight,
+        params.activeEffects,
+        buildEffectContext(),
+      );
+      bindStageCompositeTarget();
+      if (result) {
+        drawQuadWithTexture(result.texture, 1, 1, TEX_SWIZZLE_RGBA, params);
+        return;
+      }
+    }
 
-    context.drawArrays(context.TRIANGLE_STRIP, 0, 4);
+    drawQuadWithTexture(
+      gpuTex.texture,
+      gpuTex.uvScale.x,
+      gpuTex.uvScale.y,
+      gpuTex.swizzle,
+      params,
+    );
+  }
+
+  function endFrame(): void {
+    if (disposed || !frameTargetFbo || !effectPipeline) {
+      return;
+    }
+    // Flip Y back so scene top (FBO V = 0) appears at NDC +1 (top of screen).
+    effectPipeline.blitToFramebuffer(
+      frameTargetFbo.texture,
+      true,
+      null,
+      canvas.width,
+      canvas.height,
+    );
   }
 
   function hasReadyVideoTextures(): boolean {
@@ -553,6 +841,9 @@ export function createWebGLSceneStage(): WebGLSceneStage | null {
       return;
     }
     disposed = true;
+
+    effectPipeline?.dispose();
+    fboPool.dispose();
 
     const context = gl!;
     for (const entry of gpuTextures.values()) {
@@ -573,6 +864,7 @@ export function createWebGLSceneStage(): WebGLSceneStage | null {
     uploadTextures,
     beginFrame,
     drawLayer,
+    endFrame,
     hasReadyVideoTextures,
     dispose,
   };

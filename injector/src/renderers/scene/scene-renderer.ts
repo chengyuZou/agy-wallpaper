@@ -1,6 +1,7 @@
 import type { WallpaperItemSettings } from '../../../../src/wallpapers/settings/types';
 import type { WallpaperRenderer } from '../types';
-import { disposeLoadedTextureSources, loadScene } from './load-scene';
+import { loadScene } from './loader/load-scene';
+import { disposeLoadedTextureSources } from './loader/load-texture';
 import {
   computeCoverViewHalfSize,
   computeWorldTransform,
@@ -9,8 +10,15 @@ import {
   resolveNumberBinding,
 } from './scene-math';
 import type { ResolvedNodeTransform } from './scene-math';
-import type { LoadedScene, SceneSoundTrack } from './types';
-import { createWebGLSceneStage } from './webgl-stage';
+import type {
+  LoadedScene,
+  SceneImageLayer,
+  SceneLayerEffect,
+  SceneSoundTrack,
+  Vec3,
+} from './types';
+import { createWebGLSceneStage } from './webgl/stage';
+import type { DrawLayerParams, FrameEffectState } from './webgl/stage';
 
 const SCENE_READY_TIMEOUT_MS = 8000;
 const VIDEO_LAYER_WAIT_MS = 3000;
@@ -20,6 +28,15 @@ interface MountedAudioTrack {
   readonly track: SceneSoundTrack;
   readonly audio: HTMLAudioElement;
   urlIndex: number;
+}
+
+// Pre-resolved per-layer draw snapshot rebuilt only when user properties change (transformsDirty).
+interface CachedDrawLayer {
+  readonly layer: SceneImageLayer;
+  readonly worldMatrix: Float32Array;
+  readonly alpha: number;
+  readonly color: Vec3;
+  readonly activeEffects: readonly SceneLayerEffect[];
 }
 
 function tryPlayMedia(media: HTMLMediaElement, allowMutedFallback: boolean): void {
@@ -101,12 +118,55 @@ export function createSceneRenderer(
   let destroyed = false;
   let rafId: number | null = null;
   let lastFrameTimeMs = 0;
+  let effectTimeSec = 0;
 
-  // Normalized mouse position in [-1, 1] and smoothed parallax offset.
+  // Cached canvas CSS size maintained by ResizeObserver so renderFrame() never forces layout reflow.
+  let viewportCssWidth = window.innerWidth;
+  let viewportCssHeight = window.innerHeight;
+
+  // Normalized mouse position in [-1, 1] for camera parallax and [0, 1] (top-left) for effect shaders.
   let targetMouseX = 0;
   let targetMouseY = 0;
   let currentMouseX = 0;
   let currentMouseY = 0;
+  let pointerNormalizedX = 0.5;
+  let pointerNormalizedY = 0.5;
+
+  // Dirty-cached transform and layer visibility state; rebuilt only on scene load and update().
+  let transformsDirty = true;
+  let cachedDrawLayers: CachedDrawLayer[] = [];
+  let cachedParallaxEnabled = false;
+  let cachedParallaxAmount = 0.5;
+  let cachedParallaxDelay = 0.1;
+  let hasActiveCopyBackground = false;
+  let hasActiveAnimatedEffects = false;
+  let hasVideoTextures = false;
+
+  // Reusable per-frame scratch objects to avoid steady-state GC churn at 60 FPS.
+  const reusableViewCenter = { x: 0, y: 0 };
+  const reusablePointer = { x: 0.5, y: 0.5 };
+  const reusableParallax = { x: 0.5, y: 0.5 };
+  const reusableEffectState = {
+    timeSec: 0,
+    pointerNormalized: reusablePointer,
+    parallaxPosition: reusableParallax,
+    properties: currentSettings.properties,
+  };
+  const reusableDrawParams: DrawLayerParams = {
+    layerKind: 'image',
+    copyBackground: false,
+    textureKey: null,
+    worldMatrix: new Float32Array(9),
+    width: 1,
+    height: 1,
+    anchorOffset: { x: 0, y: 0 },
+    viewCenter: reusableViewCenter,
+    viewHalfSize: { x: 1, y: 1 },
+    color: { x: 1, y: 1, z: 1 },
+    alpha: 1,
+    blendMode: 'translucent',
+    activeEffects: [],
+  };
 
   let settleReady!: (ready: boolean) => void;
   let readySettled = false;
@@ -121,6 +181,67 @@ export function createSceneRenderer(
     };
   });
   const readyTimeout = setTimeout(() => settleReady(false), SCENE_READY_TIMEOUT_MS);
+
+  function rebuildCachedDrawLayers(): void {
+    if (!scene) {
+      cachedDrawLayers = [];
+      hasActiveCopyBackground = false;
+      hasActiveAnimatedEffects = false;
+      transformsDirty = false;
+      return;
+    }
+
+    const props = currentSettings.properties;
+    cachedParallaxEnabled = resolveBoolBinding(scene.parallaxEnabled, props);
+    cachedParallaxAmount = resolveNumberBinding(scene.parallaxAmount, props);
+    cachedParallaxDelay = resolveNumberBinding(scene.parallaxDelay, props);
+
+    const transformCache = new Map<number, ResolvedNodeTransform>();
+    const nextLayers: CachedDrawLayer[] = [];
+    let nextCopyBackground = false;
+    let nextAnimatedEffects = false;
+
+    for (const layer of scene.layers) {
+      const world = computeWorldTransform(layer.nodeId, scene.nodesById, props, transformCache);
+      if (!world || !world.visible) {
+        continue;
+      }
+
+      const alpha = resolveNumberBinding(layer.alpha, props);
+      if (alpha <= 0.001) {
+        continue;
+      }
+
+      const activeEffects =
+        layer.effects.length > 0
+          ? layer.effects.filter((effect) => resolveBoolBinding(effect.visible, props))
+          : [];
+
+      if ((layer.layerKind === 'fullscreen' || layer.layerKind === 'compose') && activeEffects.length === 0) {
+        continue;
+      }
+
+      if (layer.copyBackground) {
+        nextCopyBackground = true;
+      }
+      if (!nextAnimatedEffects && activeEffects.some((effect) => effect.usesTimeOrPointer)) {
+        nextAnimatedEffects = true;
+      }
+
+      nextLayers.push({
+        layer,
+        worldMatrix: world.matrix,
+        alpha,
+        color: resolveColorBinding(layer.color, props),
+        activeEffects,
+      });
+    }
+
+    cachedDrawLayers = nextLayers;
+    hasActiveCopyBackground = nextCopyBackground;
+    hasActiveAnimatedEffects = nextAnimatedEffects;
+    transformsDirty = false;
+  }
 
   function syncAudioTracks(): void {
     if (!scene) {
@@ -164,16 +285,14 @@ export function createSceneRenderer(
     }
   }
 
-  let hasVideoTextures = false;
-
   function isAnimationLoopNeeded(): boolean {
     if (!scene) {
       return false;
     }
-    return (
-      hasVideoTextures ||
-      resolveBoolBinding(scene.parallaxEnabled, currentSettings.properties)
-    );
+    if (transformsDirty) {
+      rebuildCachedDrawLayers();
+    }
+    return hasVideoTextures || cachedParallaxEnabled || hasActiveAnimatedEffects;
   }
 
   function renderFrame(nowMs: number): void {
@@ -181,15 +300,16 @@ export function createSceneRenderer(
       return;
     }
 
+    if (transformsDirty) {
+      rebuildCachedDrawLayers();
+    }
+
     const dtSec = lastFrameTimeMs > 0 ? Math.min(0.1, (nowMs - lastFrameTimeMs) / 1000) : 1 / 60;
     lastFrameTimeMs = nowMs;
+    effectTimeSec += dtSec;
 
-    const parallaxEnabled = resolveBoolBinding(scene.parallaxEnabled, currentSettings.properties);
-    const parallaxAmount = resolveNumberBinding(scene.parallaxAmount, currentSettings.properties);
-    const parallaxDelay = resolveNumberBinding(scene.parallaxDelay, currentSettings.properties);
-
-    if (parallaxEnabled) {
-      const smoothRate = Math.min(1, dtSec / Math.max(0.02, parallaxDelay));
+    if (cachedParallaxEnabled) {
+      const smoothRate = Math.min(1, dtSec / Math.max(0.02, cachedParallaxDelay));
       currentMouseX += (targetMouseX - currentMouseX) * smoothRate;
       currentMouseY += (targetMouseY - currentMouseY) * smoothRate;
     } else {
@@ -197,19 +317,18 @@ export function createSceneRenderer(
       currentMouseY = 0;
     }
 
-    const rect = stage.canvas.getBoundingClientRect();
-    const cssWidth = rect.width > 0 ? rect.width : window.innerWidth;
-    const cssHeight = rect.height > 0 ? rect.height : window.innerHeight;
+    const cssWidth = viewportCssWidth > 0 ? viewportCssWidth : window.innerWidth;
+    const cssHeight = viewportCssHeight > 0 ? viewportCssHeight : window.innerHeight;
     stage.resize(cssWidth, cssHeight);
 
-    const parallaxShiftX = parallaxEnabled
-      ? currentMouseX * scene.orthoWidth * PARALLAX_SHIFT_FACTOR * parallaxAmount
+    const parallaxShiftX = cachedParallaxEnabled
+      ? currentMouseX * scene.orthoWidth * PARALLAX_SHIFT_FACTOR * cachedParallaxAmount
       : 0;
-    const parallaxShiftY = parallaxEnabled
-      ? currentMouseY * scene.orthoHeight * PARALLAX_SHIFT_FACTOR * parallaxAmount
+    const parallaxShiftY = cachedParallaxEnabled
+      ? currentMouseY * scene.orthoHeight * PARALLAX_SHIFT_FACTOR * cachedParallaxAmount
       : 0;
-    const parallaxZoom = parallaxEnabled
-      ? 1 + 2 * PARALLAX_SHIFT_FACTOR * Math.abs(parallaxAmount)
+    const parallaxZoom = cachedParallaxEnabled
+      ? 1 + 2 * PARALLAX_SHIFT_FACTOR * Math.abs(cachedParallaxAmount)
       : 1;
 
     const viewHalfSize = computeCoverViewHalfSize(
@@ -222,42 +341,37 @@ export function createSceneRenderer(
     const baseViewCenterX = scene.orthoWidth * 0.5;
     const baseViewCenterY = scene.orthoHeight * 0.5;
 
-    stage.beginFrame(scene.clearColor);
-    const transformCache = new Map<number, ResolvedNodeTransform>();
+    reusablePointer.x = pointerNormalizedX;
+    reusablePointer.y = pointerNormalizedY;
+    reusableParallax.x = 0.5 + currentMouseX * 0.5 * PARALLAX_SHIFT_FACTOR * cachedParallaxAmount;
+    reusableParallax.y = 0.5 - currentMouseY * 0.5 * PARALLAX_SHIFT_FACTOR * cachedParallaxAmount;
+    reusableEffectState.timeSec = effectTimeSec;
+    reusableEffectState.properties = currentSettings.properties;
 
-    for (const layer of scene.layers) {
-      const world = computeWorldTransform(
-        layer.nodeId,
-        scene.nodesById,
-        currentSettings.properties,
-        transformCache,
-      );
-      if (!world || !world.visible) {
-        continue;
-      }
+    stage.beginFrame(scene.clearColor, hasActiveCopyBackground, reusableEffectState);
 
-      const alpha = resolveNumberBinding(layer.alpha, currentSettings.properties);
-      if (alpha <= 0.001) {
-        continue;
-      }
+    reusableDrawParams.viewHalfSize = viewHalfSize;
+    for (const cached of cachedDrawLayers) {
+      const { layer } = cached;
+      reusableViewCenter.x = baseViewCenterX + parallaxShiftX * layer.parallaxDepth.x;
+      reusableViewCenter.y = baseViewCenterY + parallaxShiftY * layer.parallaxDepth.y;
 
-      const color = resolveColorBinding(layer.color, currentSettings.properties);
-      stage.drawLayer({
-        textureKey: layer.textureKey,
-        worldMatrix: world.matrix,
-        width: layer.width,
-        height: layer.height,
-        anchorOffset: layer.anchorOffset,
-        viewCenter: {
-          x: baseViewCenterX + parallaxShiftX * layer.parallaxDepth.x,
-          y: baseViewCenterY + parallaxShiftY * layer.parallaxDepth.y,
-        },
-        viewHalfSize,
-        color,
-        alpha,
-        blendMode: layer.blendMode,
-      });
+      reusableDrawParams.layerKind = layer.layerKind;
+      reusableDrawParams.copyBackground = layer.copyBackground;
+      reusableDrawParams.textureKey = layer.textureKey;
+      reusableDrawParams.worldMatrix = cached.worldMatrix;
+      reusableDrawParams.width = layer.width;
+      reusableDrawParams.height = layer.height;
+      reusableDrawParams.anchorOffset = layer.anchorOffset;
+      reusableDrawParams.color = cached.color;
+      reusableDrawParams.alpha = cached.alpha;
+      reusableDrawParams.blendMode = layer.blendMode;
+      reusableDrawParams.activeEffects = cached.activeEffects;
+
+      stage.drawLayer(reusableDrawParams);
     }
+
+    stage.endFrame();
   }
 
   function scheduleNextFrame(): void {
@@ -274,9 +388,11 @@ export function createSceneRenderer(
   const handleMouseMove = (event: MouseEvent) => {
     const width = Math.max(1, window.innerWidth);
     const height = Math.max(1, window.innerHeight);
-    targetMouseX = (event.clientX / width) * 2 - 1;
+    pointerNormalizedX = Math.min(1, Math.max(0, event.clientX / width));
+    pointerNormalizedY = Math.min(1, Math.max(0, event.clientY / height));
+    targetMouseX = pointerNormalizedX * 2 - 1;
     // Flip Y so moving the pointer upward shifts +Y in scene orthographic coordinates.
-    targetMouseY = 1 - (event.clientY / height) * 2;
+    targetMouseY = 1 - pointerNormalizedY * 2;
   };
 
   const handleVisibilityChange = () => {
@@ -300,7 +416,12 @@ export function createSceneRenderer(
 
   const resizeObserver =
     stage && typeof ResizeObserver !== 'undefined'
-      ? new ResizeObserver(() => {
+      ? new ResizeObserver((entries) => {
+          const entry = entries[0];
+          if (entry && entry.contentRect.width > 0 && entry.contentRect.height > 0) {
+            viewportCssWidth = entry.contentRect.width;
+            viewportCssHeight = entry.contentRect.height;
+          }
           if (!destroyed && scene && !document.hidden) {
             renderFrame(performance.now());
           }
@@ -323,6 +444,7 @@ export function createSceneRenderer(
       }
 
       scene = loaded;
+      transformsDirty = true;
       hasVideoTextures = Array.from(loaded.textures.values()).some(
         (source) => source.kind === 'video',
       );
@@ -358,6 +480,11 @@ export function createSceneRenderer(
         return;
       }
 
+      if (stage.canvas.clientWidth > 0 && stage.canvas.clientHeight > 0) {
+        viewportCssWidth = stage.canvas.clientWidth;
+        viewportCssHeight = stage.canvas.clientHeight;
+      }
+
       renderFrame(performance.now());
       settleReady(true);
       scheduleNextFrame();
@@ -374,6 +501,7 @@ export function createSceneRenderer(
         return;
       }
       currentSettings = nextState;
+      transformsDirty = true;
       syncAudioTracks();
       if (scene && !document.hidden) {
         renderFrame(performance.now());
