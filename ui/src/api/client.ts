@@ -56,8 +56,11 @@ function createTimedFetch(): typeof fetch {
   };
 }
 
+// Pass the page origin so Hono's $url() helper can construct valid URL instances (relative '' throws Invalid URL).
+const apiBaseUrl = typeof window !== 'undefined' ? window.location.origin : 'http://127.0.0.1';
+
 // Type-only import of WallpaperAppType keeps backend code out of the browser bundle.
-export const rpcClient = hc<WallpaperAppType>('', {
+export const rpcClient = hc<WallpaperAppType>(apiBaseUrl, {
   fetch: createTimedFetch(),
 });
 
