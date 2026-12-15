@@ -3,12 +3,28 @@ import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import {
   buildWebWallpaperBaseHref,
+  getMediaMimeType,
   inspectMediaFile,
   resolveWallpaperAsset,
 } from '../../media/index.js';
 import type { WallpaperAssetRequest } from '../../media/index.js';
-import type { WebWallpaper } from '../../wallpapers/index.js';
-import { createDiskFileResponse } from '../http/send-file.js';
+import { createSceneReader } from '../../wallpapers/index.js';
+import type {
+  SceneReader,
+  SceneTexInfo,
+  SceneWallpaper,
+  WebWallpaper,
+} from '../../wallpapers/index.js';
+import {
+  TEX_FLAGS_HEADER,
+  TEX_FORMAT_HEADER,
+  TEX_HEIGHT_HEADER,
+  TEX_IMAGE_HEIGHT_HEADER,
+  TEX_IMAGE_WIDTH_HEADER,
+  TEX_KIND_HEADER,
+  TEX_WIDTH_HEADER,
+} from '../http/headers.js';
+import { createDiskFileResponse, createFileSliceResponse } from '../http/send-file.js';
 import type { RouteContext } from './index.js';
 
 // Keep this bridge independent of mutable property values so large web wallpapers (often 10 MB+)
@@ -55,7 +71,7 @@ function escapeHtmlAttr(value: string): string {
     .replace(/>/g, '&gt;');
 }
 
-function injectWebEntryHead(rawHtml: string, baseHref: string): string {
+function injectWebHtmlHead(rawHtml: string, baseHref: string): string {
   const withoutBom = rawHtml.replace(/^\uFEFF/, '');
   const snippet = `<base href="${escapeHtmlAttr(baseHref)}">\n${WEB_PROPERTY_BRIDGE_SCRIPT}`;
 
@@ -81,7 +97,7 @@ function injectWebEntryHead(rawHtml: string, baseHref: string): string {
   return `${snippet}\n${withoutBom}`;
 }
 
-async function createWebEntryHtmlResponse(
+async function createWebHtmlResponse(
   request: Request,
   wallpaper: WebWallpaper,
   resolvedFilePath: string,
@@ -92,7 +108,7 @@ async function createWebEntryHtmlResponse(
   }
 
   const rawHtml = await readFile(resolvedFilePath, 'utf8');
-  const injectedHtml = injectWebEntryHead(rawHtml, buildWebWallpaperBaseHref(wallpaper));
+  const injectedHtml = injectWebHtmlHead(rawHtml, buildWebWallpaperBaseHref(wallpaper));
   const bodyBuffer = Buffer.from(injectedHtml, 'utf8');
   const cacheControl = 'no-cache';
   const etag = `W/"${bodyBuffer.byteLength}-${Math.trunc(metadata.mtimeMs)}-web1"`;
@@ -121,6 +137,70 @@ async function createWebEntryHtmlResponse(
   return new Response(bodyBuffer, { status: 200, headers });
 }
 
+function buildSceneTexHeaders(tex: SceneTexInfo): Record<string, string> {
+  const headers: Record<string, string> = {
+    [TEX_KIND_HEADER]: tex.kind,
+    [TEX_WIDTH_HEADER]: String(tex.width),
+    [TEX_HEIGHT_HEADER]: String(tex.height),
+    [TEX_IMAGE_WIDTH_HEADER]: String(tex.imageWidth),
+    [TEX_IMAGE_HEIGHT_HEADER]: String(tex.imageHeight),
+    [TEX_FLAGS_HEADER]: String(tex.flags),
+  };
+
+  if (tex.kind === 'texture') {
+    headers[TEX_FORMAT_HEADER] = tex.format;
+  }
+
+  return headers;
+}
+
+async function serveSceneFile(
+  request: Request,
+  sceneReader: SceneReader,
+  wallpaper: SceneWallpaper,
+  targetPath: string,
+): Promise<Response> {
+  const content = await sceneReader.readFile(wallpaper.pkgFilePath, targetPath);
+  if (!content) {
+    throw new HTTPException(404, { message: 'Requested scene file not found in package.' });
+  }
+
+  const texHeaders = content.tex ? buildSceneTexHeaders(content.tex) : undefined;
+
+  if (content.kind === 'pkg-slice') {
+    const etag = `W/"${content.byteOffset}-${content.byteLength}-${Math.trunc(content.mtimeMs)}"`;
+    return createFileSliceResponse(request, {
+      filePath: content.pkgFilePath,
+      byteOffset: content.byteOffset,
+      byteLength: content.byteLength,
+      mimeType: content.mimeType ?? getMediaMimeType(content.archivePath),
+      etag,
+      ...(texHeaders ? { extraHeaders: texHeaders } : {}),
+    });
+  }
+
+  const cacheControl = 'no-cache';
+  const etag = `W/"${content.bytes.byteLength}-${Math.trunc(content.mtimeMs)}-tex1"`;
+  const headers = new Headers({
+    'Content-Type': content.mimeType,
+    'Content-Length': String(content.bytes.byteLength),
+    'Cache-Control': cacheControl,
+    ETag: etag,
+    ...texHeaders,
+  });
+
+  if (request.headers.get('if-none-match') === etag) {
+    return new Response(null, { status: 304, headers });
+  }
+
+  if (request.method === 'HEAD') {
+    return new Response(null, { status: 200, headers });
+  }
+
+  // tex-decoder always allocates plain ArrayBuffer-backed views (never SharedArrayBuffer).
+  return new Response(content.bytes as Uint8Array<ArrayBuffer>, { status: 200, headers });
+}
+
 function decodePathSegments(rawPath: string): string {
   try {
     return rawPath
@@ -135,6 +215,7 @@ function decodePathSegments(rawPath: string): string {
 async function serveWallpaperAsset(
   request: Request,
   context: RouteContext,
+  sceneReader: SceneReader,
   wallpaperId: string,
   assetRequest: WallpaperAssetRequest,
 ): Promise<Response> {
@@ -143,14 +224,20 @@ async function serveWallpaperAsset(
     throw new HTTPException(404, { message: `Wallpaper not found: ${wallpaperId}` });
   }
 
+  if (wallpaper.mediaType === 'scene' && assetRequest.kind !== 'preview') {
+    const targetPath =
+      assetRequest.kind === 'main' ? wallpaper.sceneFile : assetRequest.relativePath;
+    return serveSceneFile(request, sceneReader, wallpaper, targetPath);
+  }
+
   const resolvedFilePath = resolveWallpaperAsset(wallpaper, assetRequest);
   if (!resolvedFilePath) {
     throw new HTTPException(404, { message: 'Requested wallpaper asset is unavailable.' });
   }
 
   const fileResponse =
-    assetRequest.kind === 'entry' && wallpaper.mediaType === 'web'
-      ? await createWebEntryHtmlResponse(request, wallpaper, resolvedFilePath)
+    assetRequest.kind === 'main' && wallpaper.mediaType === 'web'
+      ? await createWebHtmlResponse(request, wallpaper, resolvedFilePath)
       : await createDiskFileResponse(request, resolvedFilePath);
   if (!fileResponse) {
     throw new HTTPException(404, { message: 'Wallpaper asset file not found on disk.' });
@@ -159,14 +246,20 @@ async function serveWallpaperAsset(
   return fileResponse;
 }
 
-// Handles GET / HEAD for /media/:id/entry, /media/:id/preview, and /media/:id/files/*.
+// Handles GET / HEAD for /media/:id, /media/:id/preview, and /media/:id/files/*.
 export function createMediaRoutes(context: RouteContext) {
+  const sceneReader = createSceneReader();
+
   return new Hono()
-    .get('/:id/entry', (c) => {
-      return serveWallpaperAsset(c.req.raw, context, c.req.param('id'), { kind: 'entry' });
+    .get('/:id', (c) => {
+      return serveWallpaperAsset(c.req.raw, context, sceneReader, c.req.param('id'), {
+        kind: 'main',
+      });
     })
     .get('/:id/preview', (c) => {
-      return serveWallpaperAsset(c.req.raw, context, c.req.param('id'), { kind: 'preview' });
+      return serveWallpaperAsset(c.req.raw, context, sceneReader, c.req.param('id'), {
+        kind: 'preview',
+      });
     })
     .get('/:id/files/*', (c) => {
       const marker = '/files/';
@@ -175,7 +268,7 @@ export function createMediaRoutes(context: RouteContext) {
         markerIndex >= 0 ? c.req.path.slice(markerIndex + marker.length) : '';
       const relativePath = decodePathSegments(rawRelativePath);
 
-      return serveWallpaperAsset(c.req.raw, context, c.req.param('id'), {
+      return serveWallpaperAsset(c.req.raw, context, sceneReader, c.req.param('id'), {
         kind: 'web-file',
         relativePath,
       });

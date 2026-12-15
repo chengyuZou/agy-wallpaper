@@ -11,3 +11,6 @@ export {
   inspectTexHeader,
 } from './tex-decoder.js';
 export type { DecodedTex, TexHeader, TexPixelFormat } from './tex-decoder.js';
+
+export { createSceneReader } from './scene-reader.js';
+export type { SceneFileContent, SceneReader, SceneTexInfo } from './scene-reader.js';

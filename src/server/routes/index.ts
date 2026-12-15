@@ -5,7 +5,7 @@ import type { CdpStatus, PreviewWallpaperSettingsOverride } from '../../cdp/inde
 import { resolveSafeChildPath } from '../../platform/fs-helpers.js';
 import type { GlobalSettings, SettingsStore } from '../../settings/index.js';
 import type { WallpaperCollection } from '../../wallpapers/index.js';
-import { UPLOAD_FILENAME_HEADER } from '../http/headers.js';
+import { TEX_EXPOSED_HEADERS, UPLOAD_FILENAME_HEADER } from '../http/headers.js';
 import { createDiskFileResponse } from '../http/send-file.js';
 import { createMediaRoutes } from './media.js';
 import { createSettingsRoutes } from './settings/values.js';
@@ -63,8 +63,8 @@ function isAllowedLocalOrigin(
   return /^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d{1,5})?$/.test(normalized);
 }
 
-function isWebSubFilePath(pathname: string): boolean {
-  return /^\/media\/[^/]+\/files\//.test(pathname);
+function isMediaPath(pathname: string): boolean {
+  return pathname.startsWith('/media/');
 }
 
 function resolveSafeUiFilePath(uiDistDir: string, pathname: string): string | null {
@@ -105,8 +105,9 @@ function createApiRoutes(context: RouteContext) {
       '*',
       cors({
         origin: (origin, c) => {
-          // Sandboxed web wallpapers run in an opaque "null" origin and read sibling assets under /files/*.
-          if (isWebSubFilePath(c.req.path)) {
+          // Read-only /media/* routes are fetched cross-origin by sandboxed web iframes and the
+          // Antigravity WebGL2 scene injector (vscode-file://); /api/* stays restricted to localhost.
+          if (isMediaPath(c.req.path)) {
             return '*';
           }
           const allowedPort = context.getAllowedPort?.() ?? null;
@@ -114,7 +115,13 @@ function createApiRoutes(context: RouteContext) {
         },
         allowMethods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
         allowHeaders: ['Content-Type', 'Range', UPLOAD_FILENAME_HEADER],
-        exposeHeaders: ['Content-Range', 'Accept-Ranges', 'Content-Length', 'ETag'],
+        exposeHeaders: [
+          'Content-Range',
+          'Accept-Ranges',
+          'Content-Length',
+          'ETag',
+          ...TEX_EXPOSED_HEADERS,
+        ],
       }),
     )
     .route('/api/status', createSystemStatusRoutes(context))

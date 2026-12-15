@@ -152,7 +152,7 @@ export async function importLocalWallpaper(
     allowedTypes: LOCAL_ALLOWED_MEDIA_TYPES,
   });
 
-  if (!created || created.mediaType === 'web') {
+  if (!created || (created.mediaType !== 'image' && created.mediaType !== 'video')) {
     throw new Error(`Failed to read back imported wallpaper in "${itemDir}".`);
   }
 
@@ -213,7 +213,7 @@ export async function importLocalWallpaperStream(
     allowedTypes: LOCAL_ALLOWED_MEDIA_TYPES,
   });
 
-  if (!created || created.mediaType === 'web') {
+  if (!created || (created.mediaType !== 'image' && created.mediaType !== 'video')) {
     await rm(itemDir, { recursive: true, force: true }).catch(() => {});
     throw new Error(`Failed to read back imported wallpaper in "${itemDir}".`);
   }

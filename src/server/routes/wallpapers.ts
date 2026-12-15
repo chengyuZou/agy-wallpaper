@@ -38,7 +38,8 @@ export function toPublicWallpaper(item: WallpaperItem): PublicWallpaperItem {
     settings: item.settings,
     mediaUrl: buildWallpaperMediaPath(item.id),
     previewUrl: hasPreview ? buildMediaPreviewPath(item.id) : null,
-    customProperties: item.mediaType === 'web' ? item.customProperties : [],
+    customProperties:
+      item.mediaType === 'web' || item.mediaType === 'scene' ? item.customProperties : [],
   };
 }
 
@@ -181,7 +182,10 @@ export function createWallpaperRoutes(context: RouteContext) {
           throw new HTTPException(404, { message: `Wallpaper not found: ${wallpaperId}` });
         }
 
-        const customProps = existing.mediaType === 'web' ? existing.customProperties : [];
+        const customProps =
+          existing.mediaType === 'web' || existing.mediaType === 'scene'
+            ? existing.customProperties
+            : [];
         const previewSettings = mergeWallpaperItemSettings(body, existing.settings, customProps);
         const currentGlobal = await context.settingsStore.load();
         if (currentGlobal.activeWallpaperId === wallpaperId) {

@@ -265,15 +265,15 @@ describe('startWallpaperServer', () => {
     expect(webAssetRes.status).toBe(200);
     expect(await webAssetRes.text()).toBe('console.log(1);');
 
-    const webEntryRes = await fetch(`${server.baseUrl}${webItem.mediaUrl}`);
-    expect(webEntryRes.status).toBe(200);
-    expect(webEntryRes.headers.get('content-type')).toContain('text/html');
-    const webEntryHtml = await webEntryRes.text();
-    expect(webEntryHtml).toContain(`<base href="/media/${encodeURIComponent(webItem.id)}/files/">`);
-    expect(webEntryHtml).toContain('agy-wallpaper-properties');
-    expect(webEntryHtml).toContain('<script src="app.js"></script>');
+    const webHtmlRes = await fetch(`${server.baseUrl}${webItem.mediaUrl}`);
+    expect(webHtmlRes.status).toBe(200);
+    expect(webHtmlRes.headers.get('content-type')).toContain('text/html');
+    const webHtml = await webHtmlRes.text();
+    expect(webHtml).toContain(`<base href="/media/${encodeURIComponent(webItem.id)}/files/">`);
+    expect(webHtml).toContain('agy-wallpaper-properties');
+    expect(webHtml).toContain('<script src="app.js"></script>');
 
-    const webEtag = webEntryRes.headers.get('etag')!;
+    const webEtag = webHtmlRes.headers.get('etag')!;
     expect(webEtag).toBeTruthy();
     const webNotModifiedRes = await fetch(`${server.baseUrl}${webItem.mediaUrl}`, {
       headers: { 'If-None-Match': webEtag },

@@ -49,7 +49,7 @@ describe('getMediaMimeType', () => {
 });
 
 describe('resolveWallpaperAsset', () => {
-  it('resolves entry, preview, and safe web sub-files while blocking traversal', () => {
+  it('resolves main file, preview, and safe web sub-files while blocking traversal', () => {
     const imageWallpaper: ImageWallpaper = {
       id: 'local:img1',
       source: 'local',
@@ -82,7 +82,7 @@ describe('resolveWallpaperAsset', () => {
       title: 'Clock',
       settings: DEFAULT_WALLPAPER_ITEM_SETTINGS,
       rootDir: path.resolve('/steam/2002'),
-      entryHtmlFile: 'dist/index.html',
+      htmlFile: 'dist/index.html',
       previewImagePath: path.resolve('/steam/2002/preview.jpg'),
       customProperties: [],
     };
@@ -96,7 +96,7 @@ describe('resolveWallpaperAsset', () => {
     expect(resolveWallpaperAsset(videoWallpaper, { kind: 'preview' })).toBeNull();
     expect(resolveWallpaperAsset(videoWallpaper, { kind: 'web-file', relativePath: 'a.js' })).toBeNull();
 
-    expect(resolveWallpaperAsset(webWallpaper, { kind: 'entry' })).toBe(
+    expect(resolveWallpaperAsset(webWallpaper, { kind: 'main' })).toBe(
       path.resolve('/steam/2002/dist/index.html'),
     );
     expect(
@@ -114,11 +114,11 @@ describe('resolveWallpaperAsset', () => {
       resolveWallpaperAsset(webWallpaper, { kind: 'web-file', relativePath: 'a\0b.js' }),
     ).toBeNull();
 
-    expect(buildWebWallpaperBaseHref({ id: 'steam:2002', entryHtmlFile: 'index.html' })).toBe(
+    expect(buildWebWallpaperBaseHref({ id: 'steam:2002', htmlFile: 'index.html' })).toBe(
       '/media/steam%3A2002/files/',
     );
     expect(
-      buildWebWallpaperBaseHref({ id: 'steam:2002', entryHtmlFile: 'dist/sub folder/index.html' }),
+      buildWebWallpaperBaseHref({ id: 'steam:2002', htmlFile: 'dist/sub folder/index.html' }),
     ).toBe('/media/steam%3A2002/files/dist/sub%20folder/');
   });
 });

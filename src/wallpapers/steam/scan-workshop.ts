@@ -7,6 +7,7 @@ import {
 } from '../../platform/fs-helpers.js';
 import { readProjectDir } from '../project/read-project-dir.js';
 import type {
+  ScannedSceneWallpaper,
   ScannedVideoWallpaper,
   ScannedWallpaperItem,
   ScannedWebWallpaper,
@@ -15,14 +16,24 @@ import type {
 
 export const WALLPAPER_ENGINE_APP_ID = '431960';
 
-export type SteamWallpaperItem = ScannedVideoWallpaper | ScannedWebWallpaper;
+export type SteamWallpaperItem =
+  | ScannedVideoWallpaper
+  | ScannedWebWallpaper
+  | ScannedSceneWallpaper;
 
-const STEAM_ALLOWED_MEDIA_TYPES: ReadonlySet<WallpaperMediaType> = new Set(['video', 'web']);
+const STEAM_ALLOWED_MEDIA_TYPES: ReadonlySet<WallpaperMediaType> = new Set([
+  'video',
+  'web',
+  'scene',
+]);
 
 function isSteamWallpaperItem(
   item: ScannedWallpaperItem | null,
 ): item is SteamWallpaperItem {
-  return item !== null && item.mediaType !== 'image';
+  return (
+    item !== null &&
+    (item.mediaType === 'video' || item.mediaType === 'web' || item.mediaType === 'scene')
+  );
 }
 
 export async function scanSteamWorkshopWallpapers(

@@ -21,13 +21,16 @@ export interface BuildInjectedWallpaperStateOptions {
   readonly previewWallpaperSettings?: PreviewWallpaperSettingsOverride | undefined;
 }
 
-// Expands web customProperties with defaults overlaid by saved/preview overrides so the iframe
-// receives every declared property on initial load while non-web wallpapers pass through unchanged.
+// Expands web/scene customProperties with defaults overlaid by saved/preview overrides so the
+// renderer receives every declared property on initial load while image/video pass through unchanged.
 function resolveInjectedSettings(
   wallpaper: WallpaperItem,
   settings: WallpaperItemSettings,
 ): WallpaperItemSettings {
-  if (wallpaper.mediaType !== 'web' || wallpaper.customProperties.length === 0) {
+  if (
+    (wallpaper.mediaType !== 'web' && wallpaper.mediaType !== 'scene') ||
+    wallpaper.customProperties.length === 0
+  ) {
     return settings;
   }
 

@@ -2,7 +2,7 @@ import type { WallpaperItemSettings } from './settings/types.js';
 
 export type WallpaperSource = 'steam' | 'local';
 
-export type WallpaperMediaType = 'image' | 'video' | 'web';
+export type WallpaperMediaType = 'image' | 'video' | 'web' | 'scene';
 
 interface WallpaperBase {
   // Prefixed by source ("steam:<workshopId>" or "local:<id>") to prevent ID collisions across sources.
@@ -80,22 +80,36 @@ export type WallpaperProperty =
 // Wallpaper Engine "web" wallpapers are mini HTML/CSS/JS sites rendered inside an iframe.
 export interface WebWallpaper extends WallpaperBase {
   readonly mediaType: 'web';
-  // Directory containing the entry HTML and its sibling CSS/JS/image assets.
+  // Directory containing the main HTML and its sibling CSS/JS/image assets.
   readonly rootDir: string;
-  // Forward-slash path to the entry HTML file, relative to rootDir.
-  readonly entryHtmlFile: string;
+  // Forward-slash path to the main HTML file, relative to rootDir.
+  readonly htmlFile: string;
   readonly previewImagePath: string | null;
   // Ordered author-defined properties parsed from project.json general.properties.
   readonly customProperties: readonly WallpaperProperty[];
 }
 
-export type WallpaperItem = ImageWallpaper | VideoWallpaper | WebWallpaper;
+// Wallpaper Engine "scene" wallpapers bundle scene.json, textures, shaders, and audio inside a .pkg archive.
+export interface SceneWallpaper extends WallpaperBase {
+  readonly mediaType: 'scene';
+  // Absolute path to the .pkg archive file (e.g. ".../431960/12345/scene.pkg").
+  readonly pkgFilePath: string;
+  // Forward-slash path to the main scene JSON inside the .pkg archive (e.g. "scene.json").
+  readonly sceneFile: string;
+  readonly previewImagePath: string | null;
+  // Ordered author-defined properties parsed from project.json general.properties.
+  readonly customProperties: readonly WallpaperProperty[];
+}
+
+export type WallpaperItem = ImageWallpaper | VideoWallpaper | WebWallpaper | SceneWallpaper;
 
 // Disk-scanned variants before WallpaperCollection attaches per-wallpaper settings.
 export type ScannedImageWallpaper = Omit<ImageWallpaper, 'settings'>;
 export type ScannedVideoWallpaper = Omit<VideoWallpaper, 'settings'>;
 export type ScannedWebWallpaper = Omit<WebWallpaper, 'settings'>;
+export type ScannedSceneWallpaper = Omit<SceneWallpaper, 'settings'>;
 export type ScannedWallpaperItem =
   | ScannedImageWallpaper
   | ScannedVideoWallpaper
-  | ScannedWebWallpaper;
+  | ScannedWebWallpaper
+  | ScannedSceneWallpaper;

@@ -27,6 +27,7 @@ export const LOCAL_ALLOWED_MEDIA_TYPES: ReadonlySet<WallpaperMediaType> = new Se
   'image',
   'video',
   'web',
+  'scene',
 ]);
 
 export function resolveLocalWallpapersDir(dataDir: string): string {

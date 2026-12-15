@@ -1,6 +1,7 @@
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { getErrorCode, resolveSafeChildPath } from '../../platform/fs-helpers.js';
+import { openPkgReader } from '../scene/pkg-reader.js';
 import type {
   ScannedWallpaperItem,
   WallpaperMediaType,
@@ -9,6 +10,7 @@ import type {
 import { parseProjectProperties } from './parse-properties.js';
 
 export const PROJECT_JSON_FILE_NAME = 'project.json';
+const DEFAULT_SCENE_PKG_FILE_NAME = 'scene.pkg';
 
 export interface ReadProjectDirOptions {
   readonly source: WallpaperSource;
@@ -25,13 +27,22 @@ interface RawProjectJson {
   readonly general?: unknown;
 }
 
-interface ValidatedProjectDir {
-  readonly mediaType: WallpaperMediaType;
-  readonly title: string | null;
-  readonly entryPath: string;
-  readonly rawPreview: unknown;
-  readonly rawGeneral: unknown;
-}
+type ValidatedProjectDir =
+  | {
+      readonly mediaType: 'image' | 'video' | 'web';
+      readonly title: string | null;
+      readonly mainFilePath: string;
+      readonly rawPreview: unknown;
+      readonly rawGeneral: unknown;
+    }
+  | {
+      readonly mediaType: 'scene';
+      readonly title: string | null;
+      readonly pkgFilePath: string;
+      readonly sceneFile: string;
+      readonly rawPreview: unknown;
+      readonly rawGeneral: unknown;
+    };
 
 // Reads and parses <itemDir>/project.json; returns null only when the file/dir does not exist,
 // and throws if the file exists with malformed JSON or a non-object root.
@@ -97,6 +108,27 @@ async function resolveOptionalPreviewPath(
   return previewPath;
 }
 
+async function resolveScenePkgFilePath(
+  itemDir: string,
+  sceneVirtualPath: string,
+): Promise<string | null> {
+  const sceneFileExt = path.extname(sceneVirtualPath);
+  const matchingPkgPath = sceneFileExt
+    ? `${sceneVirtualPath.slice(0, -sceneFileExt.length)}.pkg`
+    : `${sceneVirtualPath}.pkg`;
+
+  if (await isExistingFile(matchingPkgPath)) {
+    return matchingPkgPath;
+  }
+
+  const defaultPkgPath = path.join(itemDir, DEFAULT_SCENE_PKG_FILE_NAME);
+  if (defaultPkgPath !== matchingPkgPath && (await isExistingFile(defaultPkgPath))) {
+    return defaultPkgPath;
+  }
+
+  return null;
+}
+
 async function parseAndValidateProjectDir(
   itemDir: string,
   allowedTypes: ReadonlySet<WallpaperMediaType>,
@@ -126,7 +158,8 @@ async function parseAndValidateProjectDir(
   if (
     normalizedType !== 'image' &&
     normalizedType !== 'video' &&
-    normalizedType !== 'web'
+    normalizedType !== 'web' &&
+    normalizedType !== 'scene'
   ) {
     // Unsupported wallpaper types (such as "application") are skipped quietly.
     return null;
@@ -136,17 +169,10 @@ async function parseAndValidateProjectDir(
     return null;
   }
 
-  const entryPath = resolveSafeChildPath(itemDir, rawProject.file);
-  if (!entryPath) {
+  const mainFilePath = resolveSafeChildPath(itemDir, rawProject.file);
+  if (!mainFilePath) {
     console.warn(
-      `[agy-wallpaper] Rejected unsafe entry path "${rawProject.file}" in "${projectJsonPath}".`,
-    );
-    return null;
-  }
-
-  if (!(await isExistingFile(entryPath))) {
-    console.warn(
-      `[agy-wallpaper] Entry file "${rawProject.file}" does not exist in "${itemDir}".`,
+      `[agy-wallpaper] Rejected unsafe file path "${rawProject.file}" in "${projectJsonPath}".`,
     );
     return null;
   }
@@ -156,16 +182,57 @@ async function parseAndValidateProjectDir(
       ? rawProject.title.trim()
       : null;
 
+  if (normalizedType === 'scene') {
+    // Scene wallpapers must be packaged inside a .pkg archive; loose unpacked scene directories are ignored.
+    const pkgFilePath = await resolveScenePkgFilePath(itemDir, mainFilePath);
+    if (!pkgFilePath) {
+      console.warn(
+        `[agy-wallpaper] Scene .pkg archive not found for "${rawProject.file}" in "${itemDir}".`,
+      );
+      return null;
+    }
+
+    const sceneFile = path.relative(itemDir, mainFilePath).replace(/\\/g, '/');
+    try {
+      const reader = await openPkgReader(pkgFilePath);
+      if (!reader.findFile(sceneFile)) {
+        console.warn(
+          `[agy-wallpaper] Scene file "${sceneFile}" not found inside "${pkgFilePath}".`,
+        );
+        return null;
+      }
+    } catch (error) {
+      console.warn(`[agy-wallpaper] Failed to read scene package "${pkgFilePath}":`, error);
+      return null;
+    }
+
+    return {
+      mediaType: 'scene',
+      title,
+      pkgFilePath: path.resolve(pkgFilePath),
+      sceneFile,
+      rawPreview: rawProject.preview,
+      rawGeneral: rawProject.general,
+    };
+  }
+
+  if (!(await isExistingFile(mainFilePath))) {
+    console.warn(
+      `[agy-wallpaper] Wallpaper file "${rawProject.file}" does not exist in "${itemDir}".`,
+    );
+    return null;
+  }
+
   return {
     mediaType: normalizedType,
     title,
-    entryPath,
+    mainFilePath,
     rawPreview: rawProject.preview,
     rawGeneral: rawProject.general,
   };
 }
 
-// Validates that a folder contains a supported project.json and an existing entry file inside itemDir.
+// Validates that a folder contains a supported project.json and its declared wallpaper file or .pkg archive.
 export async function validateProjectDir(
   itemDir: string,
   allowedTypes: ReadonlySet<WallpaperMediaType>,
@@ -193,7 +260,7 @@ export async function readProjectDir(
       source,
       mediaType: 'image',
       title,
-      filePath: validated.entryPath,
+      filePath: validated.mainFilePath,
       previewImagePath,
     };
   }
@@ -204,12 +271,25 @@ export async function readProjectDir(
       source,
       mediaType: 'video',
       title,
-      filePath: validated.entryPath,
+      filePath: validated.mainFilePath,
       previewImagePath,
     };
   }
 
-  const entryHtmlFile = path.relative(itemDir, validated.entryPath).replace(/\\/g, '/');
+  if (validated.mediaType === 'scene') {
+    return {
+      id,
+      source,
+      mediaType: 'scene',
+      title,
+      pkgFilePath: validated.pkgFilePath,
+      sceneFile: validated.sceneFile,
+      previewImagePath,
+      customProperties: parseProjectProperties(validated.rawGeneral),
+    };
+  }
+
+  const htmlFile = path.relative(itemDir, validated.mainFilePath).replace(/\\/g, '/');
 
   return {
     id,
@@ -217,7 +297,7 @@ export async function readProjectDir(
     mediaType: 'web',
     title,
     rootDir: path.resolve(itemDir),
-    entryHtmlFile,
+    htmlFile,
     previewImagePath,
     customProperties: parseProjectProperties(validated.rawGeneral),
   };

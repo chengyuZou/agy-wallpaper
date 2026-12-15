@@ -115,7 +115,7 @@ describe('parseLibraryFoldersVdf', () => {
 });
 
 describe('scanSteamWorkshopWallpapers', () => {
-  it('scans video and web items, skips scene/application, warns on invalid projects, and deduplicates across drives', async () => {
+  it('scans video, web, and scene items, skips application, warns on invalid projects, and deduplicates across drives', async () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const driveC = await createTempDir();
     const driveD = await createTempDir();
@@ -162,13 +162,40 @@ describe('scanSteamWorkshopWallpapers', () => {
       }),
     );
 
-    // Scene wallpapers must be skipped quietly in Phase 1.
+    // Packaged scene wallpapers are scanned alongside video and web items.
     const sceneDirD = path.join(workshopD, '3003');
     await mkdir(sceneDirD, { recursive: true });
-    await writeFile(path.join(sceneDirD, 'scene.pkg'), 'pkg-bytes');
+    const pkgVersion = Buffer.from('PKGV0001', 'utf8');
+    const pkgEntryPath = Buffer.from('scene.json', 'utf8');
+    const pkgPayload = Buffer.from('{"objects":[]}', 'utf8');
+    const pkgHeader = Buffer.alloc(4 + pkgVersion.length + 4 + 4 + pkgEntryPath.length + 8);
+    let offset = 0;
+    pkgHeader.writeInt32LE(pkgVersion.length, offset);
+    offset += 4;
+    pkgVersion.copy(pkgHeader, offset);
+    offset += pkgVersion.length;
+    pkgHeader.writeInt32LE(1, offset);
+    offset += 4;
+    pkgHeader.writeInt32LE(pkgEntryPath.length, offset);
+    offset += 4;
+    pkgEntryPath.copy(pkgHeader, offset);
+    offset += pkgEntryPath.length;
+    pkgHeader.writeInt32LE(0, offset);
+    offset += 4;
+    pkgHeader.writeInt32LE(pkgPayload.length, offset);
+    await writeFile(path.join(sceneDirD, 'scene.pkg'), Buffer.concat([pkgHeader, pkgPayload]));
     await writeFile(
       path.join(sceneDirD, 'project.json'),
       JSON.stringify({ title: 'Scene Item', type: 'scene', file: 'scene.json' }),
+    );
+
+    // Unsupported application wallpapers must be skipped quietly.
+    const appDirD = path.join(workshopD, '5005');
+    await mkdir(appDirD, { recursive: true });
+    await writeFile(path.join(appDirD, 'app.exe'), 'exe');
+    await writeFile(
+      path.join(appDirD, 'project.json'),
+      JSON.stringify({ title: 'App Item', type: 'application', file: 'app.exe' }),
     );
 
     // Path traversal attempts in project.json must be rejected with a warning.
@@ -189,7 +216,17 @@ describe('scanSteamWorkshopWallpapers', () => {
         mediaType: 'web',
         title: 'Clock Web',
         rootDir: path.resolve(webDirD),
-        entryHtmlFile: 'dist/index.html',
+        htmlFile: 'dist/index.html',
+        previewImagePath: null,
+        customProperties: [],
+      },
+      {
+        id: 'steam:3003',
+        source: 'steam',
+        mediaType: 'scene',
+        title: 'Scene Item',
+        pkgFilePath: path.resolve(path.join(sceneDirD, 'scene.pkg')),
+        sceneFile: 'scene.json',
         previewImagePath: null,
         customProperties: [],
       },

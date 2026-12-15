@@ -113,7 +113,7 @@ describe('local wallpaper scan and management', () => {
         mediaType: 'web',
         title: 'Custom Clock',
         rootDir: path.resolve(copiedWebDir),
-        entryHtmlFile: 'index.html',
+        htmlFile: 'index.html',
         previewImagePath: null,
         customProperties: [],
       },

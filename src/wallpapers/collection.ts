@@ -73,7 +73,8 @@ function attachSettings(
   item: ScannedWallpaperItem,
   settings: WallpaperItemSettings,
 ): WallpaperItem {
-  const customProperties = item.mediaType === 'web' ? item.customProperties : [];
+  const customProperties =
+    item.mediaType === 'web' || item.mediaType === 'scene' ? item.customProperties : [];
   return {
     ...item,
     settings: {
@@ -311,7 +312,10 @@ export function createWallpaperCollection(
       throw new WallpaperNotFoundError(id);
     }
 
-    const customProperties = existing.mediaType === 'web' ? existing.customProperties : [];
+    const customProperties =
+      existing.mediaType === 'web' || existing.mediaType === 'scene'
+        ? existing.customProperties
+        : [];
     const nextSettings = await itemSettingsStore.updateForWallpaper(id, rawPatch, customProperties);
     const updatedItem: WallpaperItem = {
       ...existing,

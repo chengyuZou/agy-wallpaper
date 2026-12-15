@@ -143,7 +143,7 @@ describe('createCdpWindowInjector', () => {
     wallpaper: {
       id: 'steam:1001',
       mediaType: 'video',
-      mediaUrl: 'http://127.0.0.1:32190/media/steam%3A1001/entry',
+      mediaUrl: 'http://127.0.0.1:32190/media/steam%3A1001',
       settings: {
         darkness: 0.35,
         blurPx: 0,
@@ -368,7 +368,7 @@ describe('buildInjectedWallpaperState', () => {
       mediaType: 'web',
       title: 'Clock',
       rootDir: 'C:/wallpapers/clock',
-      entryHtmlFile: 'index.html',
+      htmlFile: 'index.html',
       previewImagePath: null,
       customProperties: [
         { key: 'speed', label: 'Speed', order: 1, type: 'slider', min: 0, max: 5, step: 0.1, defaultValue: 1 },
