@@ -3,6 +3,7 @@
   "displayName": "AGY Wallpaper",
   "description": "Local and Steam Wallpaper Engine background plugin for Antigravity (image, video, web, and WebGL2 scene).",
   "version": "0.1.0",
+  "logo": "assets/logo.svg",
   "author": {
     "name": "chengyuZou",
     "url": "https://github.com/chengyuZou"

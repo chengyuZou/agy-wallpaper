@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" fill="none">
+  <defs>
+    <linearGradient id="agy-sky" x1="16" y1="14" x2="112" y2="114" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E1B4B" />
+      <stop offset="52%" stop-color="#312E81" />
+      <stop offset="100%" stop-color="#0F766E" />
+    </linearGradient>
+    <linearGradient id="agy-border" x1="14" y1="14" x2="114" y2="114" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#A5B4FC" />
+      <stop offset="100%" stop-color="#5EEAD4" />
+    </linearGradient>
+    <linearGradient id="agy-moon" x1="78" y1="30" x2="96" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FEF3C7" />
+      <stop offset="100%" stop-color="#FDE68A" />
+    </linearGradient>
+    <linearGradient id="agy-hill-back" x1="20" y1="70" x2="108" y2="108" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4338CA" />
+      <stop offset="100%" stop-color="#0D9488" />
+    </linearGradient>
+    <linearGradient id="agy-hill-front" x1="16" y1="84" x2="112" y2="114" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0F172A" stop-opacity="0.92" />
+      <stop offset="100%" stop-color="#134E4A" stop-opacity="0.95" />
+    </linearGradient>
+    <clipPath id="agy-frame-clip">
+      <rect x="14" y="14" width="100" height="100" rx="22" />
+    </clipPath>
+  </defs>
+
+  <!-- Rounded window canvas with ~11% outer transparent margin -->
+  <g clip-path="url(#agy-frame-clip)">
+    <rect x="14" y="14" width="100" height="100" rx="22" fill="url(#agy-sky)" />
+
+    <!-- Subtle starlight dots -->
+    <circle cx="34" cy="34" r="2" fill="#E0E7FF" opacity="0.9" />
+    <circle cx="52" cy="27" r="1.4" fill="#C7D2FE" opacity="0.75" />
+    <circle cx="66" cy="40" r="1.5" fill="#99F6E4" opacity="0.8" />
+    <circle cx="43" cy="49" r="1.2" fill="#E0E7FF" opacity="0.65" />
+
+    <!-- Glowing moon -->
+    <circle cx="86" cy="40" r="14" fill="#FDE68A" opacity="0.2" />
+    <circle cx="86" cy="40" r="9.5" fill="url(#agy-moon)" />
+
+    <!-- Back mountain ridge -->
+    <path d="M14 86 C34 64, 52 62, 70 78 C84 90, 98 72, 114 78 L114 114 L14 114 Z" fill="url(#agy-hill-back)" />
+
+    <!-- Front wave / foreground silhouette -->
+    <path d="M14 94 C36 82, 58 100, 82 88 C96 81, 106 86, 114 90 L114 114 L14 114 Z" fill="url(#agy-hill-front)" />
+
+    <!-- Soft moonlight shimmer on water -->
+    <rect x="74" y="96" width="22" height="2.4" rx="1.2" fill="#99F6E4" opacity="0.6" />
+    <rect x="79" y="102" width="13" height="2" rx="1" fill="#FDE68A" opacity="0.55" />
+  </g>
+
+  <!-- Crisp outer frame stroke readable on both light and dark themes -->
+  <rect x="14" y="14" width="100" height="100" rx="22" stroke="url(#agy-border)" stroke-width="3" />
+</svg>

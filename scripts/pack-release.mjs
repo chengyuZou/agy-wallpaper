@@ -9,6 +9,7 @@ const releaseDir = path.join(rootDir, 'release');
 // Runtime-only files included in the distributable plugin archive (no node_modules or source files).
 const RUNTIME_ENTRIES = [
   'plugin.json',
+  'assets/logo.svg',
   'LICENSE',
   'README.md',
   'README-zh.md',

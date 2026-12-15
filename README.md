@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="./assets/logo.svg" alt="AGY Wallpaper logo" width="88" height="88" />
+</p>
+
 # AGY Wallpaper
 
 English | [简体中文](./README-zh.md)
