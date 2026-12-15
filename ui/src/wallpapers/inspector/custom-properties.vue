@@ -15,7 +15,9 @@ import { useWallpapersStore } from '../../stores/wallpapers';
 const wallpapersStore = useWallpapersStore();
 const active = computed(() => wallpapersStore.activeWallpaper);
 const customProperties = computed(() =>
-  active.value?.mediaType === 'web' ? active.value.customProperties : [],
+  active.value?.mediaType === 'web' || active.value?.mediaType === 'scene'
+    ? active.value.customProperties
+    : [],
 );
 
 function getRawValue(key: string): WallpaperPropertyValue | undefined {

@@ -83,7 +83,13 @@ const veilStyle = computed(() => ({
           muted
           playsinline
         />
-        <div v-else class="preview-empty">{{ t('previewWebPlaceholder') }}</div>
+        <div v-else class="preview-empty">
+          {{
+            displayedWallpaper.mediaType === 'scene'
+              ? t('previewScenePlaceholder')
+              : t('previewWebPlaceholder')
+          }}
+        </div>
       </div>
       <div v-else key="empty" class="preview-frame">
         <div class="preview-empty">{{ t('previewEmpty') }}</div>

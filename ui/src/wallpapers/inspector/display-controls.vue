@@ -80,7 +80,7 @@ function toggleMuted(muted: boolean): void {
       @commit="(value) => commitNumericSetting(slider.key, value)"
     />
 
-    <template v-if="active.mediaType === 'video'">
+    <template v-if="active.mediaType === 'video' || active.mediaType === 'scene'">
       <div class="row-between">
         <span class="row-label">{{ t('muteAudio') }}</span>
         <Switch

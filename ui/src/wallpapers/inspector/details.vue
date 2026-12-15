@@ -30,6 +30,8 @@ const mediaLabel = computed(() => {
       return t('mediaVideo');
     case 'web':
       return t('mediaWeb');
+    case 'scene':
+      return t('mediaScene');
     default:
       return t('mediaImage');
   }
