@@ -270,12 +270,22 @@ export function createCdpWindowInjector(options: CdpWindowInjectorOptions): CdpW
         return;
       }
 
+      // Exclude our own sidecar control panel origin in case it is ever opened as a top-level page.
+      let panelOrigin: string | undefined;
+      if (currentState.panelUrl) {
+        try {
+          panelOrigin = new URL(currentState.panelUrl).origin;
+        } catch {
+          panelOrigin = undefined;
+        }
+      }
+
       // Filter to uninjected windows and deduplicate by target ID before connecting concurrently.
       const pendingTargets: CdpTarget[] = [];
       const seenTargetIds = new Set<string>();
       for (const target of targets) {
         if (
-          !isAntigravityWindowTarget(target) ||
+          !isAntigravityWindowTarget(target, panelOrigin) ||
           injectedWindows.has(target.id) ||
           seenTargetIds.has(target.id)
         ) {

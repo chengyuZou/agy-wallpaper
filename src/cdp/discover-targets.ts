@@ -41,8 +41,8 @@ function parseTarget(raw: unknown): CdpTarget | null {
 }
 
 // Filters Chromium's /json/list down to top-level Antigravity 2.0 main windows,
-// excluding background workers, DevTools, and nested sidecar iframes.
-export function isAntigravityWindowTarget(target: CdpTarget): boolean {
+// excluding background workers, DevTools, nested sidecar iframes, and optionally our own panel origin.
+export function isAntigravityWindowTarget(target: CdpTarget, excludedOrigin?: string): boolean {
   if (target.type !== 'page' || !target.webSocketDebuggerUrl) {
     return false;
   }
@@ -58,8 +58,15 @@ export function isAntigravityWindowTarget(target: CdpTarget): boolean {
     return false;
   }
 
+  if (excludedOrigin && parsedUrl.origin === excludedOrigin) {
+    return false;
+  }
+
+  // Antigravity 2.0 switched its local window origin from https://127.0.0.1 to http://127.0.0.1:<port>.
+  const isLoopbackHttp = parsedUrl.protocol === 'https:' || parsedUrl.protocol === 'http:';
+
   return (
-    parsedUrl.protocol === 'https:' &&
+    isLoopbackHttp &&
     parsedUrl.hostname === '127.0.0.1' &&
     (parsedUrl.pathname === '/' ||
       /^\/c(?:\/|$)/.test(parsedUrl.pathname) ||

@@ -95,6 +95,29 @@ describe('isAntigravityWindowTarget', () => {
 
     expect(
       isAntigravityWindowTarget({
+        id: '1b',
+        type: 'page',
+        title: 'Learning - Antigravity',
+        url: 'http://127.0.0.1:52350/c/abc?project=xyz',
+        webSocketDebuggerUrl: 'ws://127.0.0.1:9222/devtools/page/1b',
+      }),
+    ).toBe(true);
+
+    expect(
+      isAntigravityWindowTarget(
+        {
+          id: '1c',
+          type: 'page',
+          title: 'AGY Wallpaper',
+          url: 'http://127.0.0.1:32190/',
+          webSocketDebuggerUrl: 'ws://127.0.0.1:9222/devtools/page/1c',
+        },
+        'http://127.0.0.1:32190',
+      ),
+    ).toBe(false);
+
+    expect(
+      isAntigravityWindowTarget({
         id: '2',
         type: 'service_worker',
         title: 'Antigravity',
